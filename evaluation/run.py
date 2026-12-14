@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -35,7 +36,7 @@ def fetch_case(case, backend_url):
 
 async def evaluate_case(case, backend_url, judge):
     result, sample = fetch_case(case, backend_url)
-    scores = {"context_precision": await IDBasedContextPrecision().single_turn_ascore(sample)}
+    scores = {"id_based_context_precision": await IDBasedContextPrecision().single_turn_ascore(sample)}
     missing_terms = [term for term in case.get("required_answer_terms", []) if term.casefold() not in result["answer"].casefold()]
     missing_patterns = [pattern for pattern in case.get("required_answer_patterns", []) if not re.search(pattern, result["answer"])]
     if judge:
@@ -50,7 +51,8 @@ async def evaluate_case(case, backend_url, judge):
 
 async def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--judge", action="store_true", help="Also run local Qwen RAGAS faithfulness judge (slow on CPU)")
+    parser.add_argument("--retrieval-only", action="store_true", help="Skip the local Qwen judge and run only ID-based retrieval checks")
+    parser.add_argument("--judge", action="store_true", help="Deprecated: the local Qwen judge is now the default")
     parser.add_argument("--limit", type=int, default=2)
     parser.add_argument("--case", help="Run one case by its ID")
     args = parser.parse_args()
@@ -60,7 +62,7 @@ async def main():
     if not cases:
         raise ValueError("no evaluation cases selected")
     judge = None
-    if args.judge:
+    if not args.retrieval_only:
         from langchain_ollama import ChatOllama
         from ragas.llms import LangchainLLMWrapper
 
@@ -74,11 +76,18 @@ async def main():
         row = await evaluate_case(case, backend_url, judge)
         print(json.dumps(row, ensure_ascii=False), flush=True)
         results.append(row)
-    summary = {"cases": len(results), "mean_context_precision": sum(r["scores"]["context_precision"] for r in results) / len(results)}
-    if args.judge:
-        summary["mean_faithfulness"] = sum(r["scores"]["faithfulness"] for r in results) / len(results)
+    summary = {"cases": len(results), "mean_id_based_context_precision":
+               sum(r["scores"]["id_based_context_precision"] for r in results) / len(results)}
+    if not args.retrieval_only:
+        valid_faithfulness = [r["scores"]["faithfulness"] for r in results
+                              if isinstance(r["scores"].get("faithfulness"), (int, float))
+                              and math.isfinite(r["scores"]["faithfulness"])]
+        summary["judge_model"] = os.getenv("QWEN_MODEL", "qwen2.5:3b")
+        summary["mean_faithfulness"] = (sum(valid_faithfulness) / len(valid_faithfulness)
+                                        if valid_faithfulness else None)
+        summary["faithfulness_valid_cases"] = len(valid_faithfulness)
     print(json.dumps({"summary": summary}, ensure_ascii=False), flush=True)
-    if any(r["missing_answer_terms"] or r["missing_answer_patterns"] or r["scores"]["context_precision"] < 1 for r in results):
+    if any(r["missing_answer_terms"] or r["missing_answer_patterns"] or r["scores"]["id_based_context_precision"] < 1 for r in results):
         raise SystemExit("evaluation failed: missing required facts or reference context")
 
 
