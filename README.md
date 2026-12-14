@@ -19,6 +19,12 @@
 - **모니터링:** `/metrics` → Prometheus → Grafana. Qwen 입력·출력 토큰, 호출 시간, 도구 선택·지연, 크롤링 결과, 문서·청크 수, 백엔드 컨테이너 CPU·메모리를 표시합니다. 현재 Ollama에서 측정된 GPU 할당은 0이며 GPU 사용률을 추정해 표시하지 않습니다.
 - **평가:** `evaluation/`에서 실제 API 답변과 검색 출처를 RAGAS로 평가합니다. 기본 실행은 정답 PDF 쪽의 검색 순위(`IDBasedContextPrecision`), `--judge`는 로컬 Qwen의 faithfulness 판정을 추가합니다.
 
+## Qwen 프롬프트 버전
+
+에이전트의 도구 선택·답변·지원 자격 형식·학위 번역 보조 문구와 Qwen 도구 설명은 [`backend/config/prompts/v1/`](backend/config/prompts/v1/)에 분리되어 Git으로 관리합니다. 기본 버전은 `.env.example`의 `PROMPT_VERSION=v1`입니다. 백엔드는 시작할 때 해당 버전을 읽고 누락·잘못된 버전이면 오류를 냅니다. 현재 버전은 Streamlit 사이드바와 답변의 `qwen_answer` 단계에 표시됩니다. 명확한 입시 질문은 성능을 위해 도구 선택용 Qwen 호출을 건너뛰지만 답변 프롬프트는 사용합니다.
+
+프롬프트를 바꿀 때는 `v1`을 덮어쓰지 말고 `v2` 폴더에 파일 전체를 복사해 편집하고, `.env`의 `PROMPT_VERSION=v2`로 바꾼 뒤 `docker compose up -d --force-recreate backend`를 실행합니다. 새 버전과 평가 결과를 함께 커밋하면 답변 변화를 추적할 수 있습니다. RAGAS judge의 내부 프롬프트는 이 폴더가 아니라 고정된 `ragas==0.3.9` 패키지가 관리합니다.
+
 ## 실행
 
 Docker Desktop이 실행 중이어야 합니다. 저장소 루트에서:

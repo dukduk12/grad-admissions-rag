@@ -180,7 +180,7 @@ class AdmissionsAgent:
         elapsed = int((time.monotonic() - started) * 1000)
         steps = list(state.get("steps", []))
         steps.append({"tool": "qwen_answer", "reason": "Generate a cited answer from retrieved official excerpts", "duration_ms": elapsed,
-                      "result": {"model": self.model.model_name, "usage": usage}})
+                      "result": {"model": self.model.model_name, "prompt_version": getattr(self.model, "prompt_version", "unknown"), "usage": usage}})
         self.knowledge.log_step(state["session_id"], "qwen_answer", "Generate cited answer", elapsed, usage)
         merged = dict(state.get("usage", {}))
         for key, value in usage.items():

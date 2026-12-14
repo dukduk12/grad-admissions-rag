@@ -30,6 +30,7 @@ services:
       DATABASE_URL: postgresql://admissions:${POSTGRES_PASSWORD:-admissions_dev_only}@db:5432/admissions
       OLLAMA_URL: http://ollama:11434
       QWEN_MODEL: ${QWEN_MODEL:-qwen2.5:3b}
+      PROMPT_VERSION: ${PROMPT_VERSION:-v1}
       CRAWLER_USER_AGENT: ${CRAWLER_USER_AGENT:-GraduateAdmissionsResearchBot/0.1}
       CRAWL_DELAY_SECONDS: ${CRAWL_DELAY_SECONDS:-2.5}
     depends_on:

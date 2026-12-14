@@ -26,6 +26,7 @@ with st.sidebar:
         st.metric("문서", sum(status["documents"].values()))
         st.metric("임베딩 청크", f"{status['embedded_chunks']}/{status['chunks']}")
         st.write(f"모델: `{status['generation_model']}`")
+        st.write(f"프롬프트: `{status.get('prompt_version', 'unknown')}`")
         st.write(f"실행: {status['runtime']}")
         st.caption("출처별 문서")
         st.json(status["documents"], expanded=False)

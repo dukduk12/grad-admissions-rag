@@ -114,6 +114,7 @@ class PgKnowledge:
         data = database.stats()
         data["embedding_model"] = EMBEDDING_MODEL
         data["generation_model"] = os.getenv("QWEN_MODEL", "qwen2.5:3b")
+        data["prompt_version"] = os.getenv("PROMPT_VERSION", "v1")
         try:
             models = requests.get(f"{self.ollama_url}/api/ps", timeout=5).json().get("models", [])
             matching = [m for m in models if m.get("name", "").startswith(data["generation_model"])]

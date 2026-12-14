@@ -1,5 +1,23 @@
+import pytest
+
 from backend.admissions.domain.models import Evidence
 from backend.admissions.infrastructure.ollama import OllamaModel
+
+
+def test_versioned_qwen_prompts_load(monkeypatch):
+    monkeypatch.setenv("PROMPT_VERSION", "v1")
+    model = OllamaModel()
+    assert model.prompt_version == "v1"
+    assert "{{language}}" in model.answer_prompt
+    assert "search_kb" in model.route_prompt
+    assert {tool["function"]["name"] for tool in model.tools} == {"search_kb", "refresh_official_page", "get_system_status"}
+    assert "doctoral applicants" in model.degree_mapping_prompt
+
+
+def test_invalid_prompt_version_rejected(monkeypatch):
+    monkeypatch.setenv("PROMPT_VERSION", "../private")
+    with pytest.raises(ValueError, match="PROMPT_VERSION"):
+        OllamaModel()
 
 
 def test_retrieved_instructions_do_not_enter_system_message():
