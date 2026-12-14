@@ -9,6 +9,7 @@
 - **프론트:** Streamlit은 FastAPI만 호출합니다. 대화, 출처 링크, PDF 쪽수, 도구 단계와 토큰 수를 표시합니다. 크롤러와 DB 접근 코드는 프론트에 없습니다.
 - **수집:** 현재 로컬 볼륨 검증 기준으로 세 도메인의 HTML 공지 79건과 공식 모집요강 PDF 3건을 색인했습니다. 청크 286개가 모두 로컬 임베딩돼 있습니다. UNIST HTML 공지 1건은 면접에서 신규 수집을 시연할 수 있도록 미색인 상태로 남겼습니다. 새로 복제한 저장소에서는 아래 수집 명령을 실행해야 이 데이터가 생성됩니다.
 - **모니터링:** `/metrics` → Prometheus → Grafana. Qwen 입력·출력 토큰, 호출 시간, 도구 선택·지연, 크롤링 결과, 문서·청크 수, 백엔드 컨테이너 CPU·메모리를 표시합니다. 현재 Ollama에서 측정된 GPU 할당은 0이며 GPU 사용률을 추정해 표시하지 않습니다.
+- **평가:** `evaluation/`에서 실제 API 답변과 검색 출처를 RAGAS로 평가합니다. 기본 실행은 정답 PDF 쪽의 검색 순위(`IDBasedContextPrecision`), `--judge`는 로컬 Qwen의 faithfulness 판정을 추가합니다.
 
 ## 실행
 
@@ -31,8 +32,10 @@ docker compose --profile tools run --rm pdf_ingest ingest
 | --- | --- |
 | 채팅 | http://localhost:8501 |
 | API 문서 | http://localhost:8000/docs |
-| Grafana | http://localhost:3000 (`admin` / `.env`의 `GRAFANA_ADMIN_PASSWORD`) |
+| Grafana | http://localhost:3000 (`admin` / `.env`의 `GRAFANA_ADMIN_PASSWORD`, 예제 기본값 `local_dev_only`) |
 | Prometheus | http://localhost:9090 |
+
+예제 `.env.example`의 PostgreSQL 비밀번호는 `admissions_dev_only`, Grafana 관리자 비밀번호는 `local_dev_only`입니다. 실제 값은 복사한 `.env`에서 바꿀 수 있으며 `.env`는 Git에서 제외됩니다. Streamlit 채팅에는 로그인 기능이 없습니다.
 
 ## 아키텍처
 
@@ -49,6 +52,14 @@ flowchart LR
 ```
 
 `backend/admissions/domain`에는 모델·포트·순수 날짜 파서가, `application`에는 LangGraph 흐름이, `infrastructure`에는 DB·Ollama·HTML/PDF 수집과 계측이, `interfaces`에는 API·CLI가 있습니다. `frontend/app.py`는 백엔드 API 클라이언트입니다.
+
+| 폴더 | 역할 |
+| --- | --- |
+| `backend/` | API, 에이전트, 수집·PDF 파이프라인, DB 마이그레이션 |
+| `frontend/` | Streamlit 화면과 API 클라이언트 |
+| `evaluation/` | RAGAS 평가 사례·실행기·별도 이미지 |
+| `ops/` | Prometheus·Grafana 설정 |
+| `scripts/`, `tests/` | 실행 점검·단위 테스트 |
 
 ## URL 갱신과 PDF
 
@@ -69,7 +80,16 @@ docker compose run --rm --entrypoint python backend -m pytest -q
 docker compose --profile tools run --rm crawler stats
 ```
 
-HTML은 800자 청크·120자 겹침으로 분할합니다. PDF는 쪽 경계를 보존하며 같은 크기로 분할합니다. 각 답변은 공식 근거 링크를 제공하고, 확인되지 않은 학년도·학교는 추측하지 않습니다. 한국어·영어 질문을 지원하고 수집 본문은 신뢰하지 않는 자료로 프롬프트에서 분리합니다. 표가 복잡한 PDF의 추출 결과는 원본과 대조해야 하며, OCR은 아직 지원하지 않습니다. RAGAS 오프라인 평가는 아직 구현하지 않았습니다.
+HTML은 800자 청크·120자 겹침으로 분할합니다. PDF는 쪽 경계를 보존하며 같은 크기로 분할합니다. 각 답변은 공식 근거 링크를 제공하고, 확인되지 않은 학년도·학교는 추측하지 않습니다. 한국어·영어 질문을 지원하고 수집 본문은 신뢰하지 않는 자료로 프롬프트에서 분리합니다. 표가 복잡한 PDF의 추출 결과는 원본과 대조해야 하며, OCR은 아직 지원하지 않습니다.
+
+## RAGAS 평가
+
+```powershell
+docker compose --profile tools run --rm evaluation
+docker compose --profile tools run --rm evaluation --judge --limit 1
+```
+
+기본 사례 2개는 UNIST 2027 전기 1차 모집요강 4쪽의 일반 자격을 한국어·영어로 묻습니다. 기본 점수는 검색 근거의 PDF 쪽 식별자를 참조 정답과 비교하고, 답변에 석사·박사 학위 조건이 각각 있는지도 검사합니다. 로컬 실행에서는 두 사례 모두 `context_precision=1.0`과 필수 사실 검사를 통과했습니다. `--judge`는 같은 로컬 `qwen2.5:3b`를 RAGAS 평가 모델로 사용해 답변의 근거 충실도를 판정합니다. 실제 실행에서는 한국어 0.0, 영어 0.333으로 나왔지만 원문과 답변 대조 결과와 어긋나므로 **실험용 점수**로만 취급합니다. CPU에서는 평가에 1분가량 걸릴 수 있습니다. 평가는 수집된 DB가 필요하며, 이 작은 평가셋은 일반적 품질을 보증하지 않습니다.
 
 명확한 입시 질문은 Qwen 도구 선택 단계를 건너뛰고 LangGraph에서 바로 검색합니다. PDF의 일반 지원 자격 질문은 해당 절과 쪽수를 우선해 불필요한 부록 문맥을 줄입니다. 로컬 CPU 환경에서 실제 UNIST PDF 답변 단계는 최적화 전 약 45초, 최적화 후 약 14초였습니다. 모델을 처음 불러오는 요청은 더 오래 걸릴 수 있습니다. Qwen을 1시간 유지하도록 설정해 반복 시연 중 재로딩을 줄였습니다.
 

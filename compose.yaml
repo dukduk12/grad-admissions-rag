@@ -92,6 +92,19 @@ services:
     volumes:
       - ./backend/config:/app/backend/config:ro
 
+  evaluation:
+    build:
+      context: .
+      dockerfile: evaluation/Dockerfile
+    profiles: ["tools"]
+    environment:
+      BACKEND_URL: http://backend:8000
+      OLLAMA_URL: http://ollama:11434
+      QWEN_MODEL: ${QWEN_MODEL:-qwen2.5:3b}
+    depends_on:
+      backend:
+        condition: service_healthy
+
   prometheus:
     image: prom/prometheus:latest
     command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=7d"]

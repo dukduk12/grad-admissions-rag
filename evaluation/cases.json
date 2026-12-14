@@ -1,0 +1,15 @@
+[
+  {
+    "id": "unist-first-eligibility-ko",
+    "question": "UNIST 2027학년도 전기 1차 대학원 모집요강의 일반 지원 자격은?",
+    "required_answer_terms": ["학사학위", "석사학위", "혁신의학"],
+    "reference_context_ids": ["https://adm-g.unist.ac.kr/admg/admission/electricity-1st.do?articleNo=254637&attachNo=584784&mode=download#page=4"]
+  },
+  {
+    "id": "unist-first-eligibility-en",
+    "question": "What are the general eligibility requirements for UNIST's 2027 spring first round graduate admissions?",
+    "required_answer_terms": ["bachelor", "master", "Innovation Medicine"],
+    "required_answer_patterns": ["(?im)^- Master's and Integrated Programs:.*bachelor's degree", "(?im)^- Doctoral Programs:.*master's degree"],
+    "reference_context_ids": ["https://adm-g.unist.ac.kr/admg/admission/electricity-1st.do?articleNo=254637&attachNo=584784&mode=download#page=4"]
+  }
+]
