@@ -1,0 +1,35 @@
+from dataclasses import asdict, dataclass
+from typing import Any, Protocol
+
+
+@dataclass
+class Evidence:
+    source: str
+    title: str
+    url: str
+    snippet: str
+    score: float
+    published_at: str | None = None
+    academic_year: int | None = None
+    collected_at: str | None = None
+    source_type: str = "html"
+    parent_url: str | None = None
+    admission_round: str | None = None
+    page_number: int | None = None
+
+    def json(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+class KnowledgePort(Protocol):
+    def search(self, query: str, limit: int = 5) -> list[Evidence]: ...
+    def by_url(self, url: str) -> Evidence | None: ...
+    def refresh(self, url: str) -> dict[str, Any]: ...
+    def status(self) -> dict[str, Any]: ...
+    def log_step(self, session_id: str, name: str, reason: str, duration_ms: int, data: dict[str, Any]) -> None: ...
+
+
+class ModelPort(Protocol):
+    model_name: str
+    def choose(self, question: str, history: list[dict[str, str]]) -> tuple[str, dict[str, Any], str, dict[str, Any]]: ...
+    def answer(self, question: str, history: list[dict[str, str]], evidence: list[Evidence]) -> tuple[str, dict[str, Any]]: ...

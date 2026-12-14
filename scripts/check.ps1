@@ -1,0 +1,27 @@
+$ErrorActionPreference = 'Stop'
+
+docker compose config --quiet
+if ($LASTEXITCODE -ne 0) { throw 'compose config invalid' }
+
+docker compose run --rm --entrypoint python backend -m pytest -q
+if ($LASTEXITCODE -ne 0) { throw 'collector tests failed' }
+
+$result = docker compose exec -T db psql -U admissions -d admissions -tAc "SELECT (SELECT count(*) FROM documents) || ',' || (SELECT count(DISTINCT source) FROM documents) || ',' || (SELECT count(*) FROM chunks WHERE embedding IS NOT NULL) || ',' || (SELECT count(*) FROM pg_extension WHERE extname='vector') || ',' || (SELECT count(*) FROM documents WHERE source_type='pdf') || ',' || (SELECT count(*) FROM chunks);"
+if ($LASTEXITCODE -ne 0) { throw 'database check failed' }
+$parts = $result.Trim().Split(',')
+if ([int]$parts[0] -lt 50) { throw "only $($parts[0]) documents" }
+if ([int]$parts[1] -ne 3) { throw "only $($parts[1]) source domains" }
+if ([int]$parts[2] -lt 1) { throw 'no embedded chunks' }
+if ([int]$parts[3] -ne 1) { throw 'pgvector extension unavailable' }
+if ([int]$parts[4] -lt 3) { throw "only $($parts[4]) admission PDFs" }
+if ([int]$parts[2] -ne [int]$parts[5]) { throw 'some chunks lack embeddings' }
+
+$health = Invoke-RestMethod 'http://localhost:8000/health'
+if (-not $health.ok) { throw 'backend health check failed' }
+$metrics = Invoke-RestMethod 'http://localhost:8000/metrics'
+if ($metrics -notmatch 'admissions_ollama_tokens_total' -or $metrics -notmatch 'admissions_documents') { throw 'backend metrics missing' }
+$targets = Invoke-RestMethod 'http://localhost:9090/api/v1/targets'
+if (-not ($targets.data.activeTargets | Where-Object { $_.health -eq 'up' })) { throw 'Prometheus target is down' }
+$grafana = Invoke-RestMethod 'http://localhost:3000/api/health'
+if ($grafana.database -ne 'ok') { throw 'Grafana health check failed' }
+Write-Host "PASS: $($parts[0]) documents; $($parts[1]) sources; $($parts[4]) PDFs; $($parts[2]) embedded chunks; pgvector, API, Prometheus, Grafana healthy"

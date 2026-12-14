@@ -1,0 +1,195 @@
+"""LangGraph orchestration; dependencies enter through domain ports."""
+
+import re
+import time
+from typing import Any, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+
+from ..domain.models import Evidence, KnowledgePort, ModelPort
+
+
+URL = re.compile(r"https://[^\s<>\]\)]+")
+YEAR = re.compile(r"20\d{2}")
+SCHOOL = re.compile(r"서울대|서울대학교|고려대|고려대학교|UNIST|SNU|Korea University", re.I)
+
+
+class AgentState(TypedDict, total=False):
+    session_id: str
+    question: str
+    history: list[dict[str, str]]
+    tool: str
+    args: dict[str, Any]
+    reason: str
+    evidence: list[Evidence]
+    answer: str
+    steps: list[dict[str, Any]]
+    usage: dict[str, int]
+
+
+class AdmissionsAgent:
+    def __init__(self, knowledge: KnowledgePort, model: ModelPort):
+        self.knowledge = knowledge
+        self.model = model
+        graph = StateGraph(AgentState)
+        graph.add_node("decide", self._decide)
+        graph.add_node("execute", self._execute)
+        graph.add_node("respond", self._respond)
+        graph.add_edge(START, "decide")
+        graph.add_conditional_edges("decide", lambda state: "respond" if state["tool"] in {"clarify", "unsupported"} else "execute")
+        graph.add_edge("execute", "respond")
+        graph.add_edge("respond", END)
+        self.graph = graph.compile()
+
+    def _decide(self, state):
+        question = state["question"].strip()
+        history = state.get("history", [])
+        if re.search(r"KAIST|POSTECH|연세대|한양대|성균관대", question, re.I):
+            return {"tool": "unsupported", "args": {}, "reason": "University outside the indexed sources", "usage": {}}
+        if len(question) < 3 or (not history and not URL.search(question) and not YEAR.search(question)
+                                 and not re.search(r"서울대|고려대|UNIST|SNU|Korea University|어느|which", question, re.I)
+                                 and re.search(r"입학|대학원|admission", question, re.I)):
+            return {"tool": "clarify", "args": {}, "reason": "School or admission year is missing", "usage": {}}
+        started = time.monotonic()
+        if re.search(r"갱신|재수집|수집해|새로고침|refresh|re-crawl", question, re.I) and URL.search(question):
+            tool, args, reason, usage = "refresh_official_page", {"url": URL.search(question).group(0)}, "User explicitly requested a page refresh", {}
+        elif re.search(r"시스템|상태|몇 건|문서 수|토큰|모델 상태|system status|how many documents", question, re.I):
+            tool, args, reason, usage = "get_system_status", {}, "User asked for the bot's operational status", {}
+        elif SCHOOL.search(question) or YEAR.search(question) or (history and re.search(r"^(그럼|그러면|what about|how about|and )", question, re.I)):
+            tool, args, reason, usage = "search_kb", {"query": question}, "Admission question: search indexed official evidence", {}
+        else:
+            try:
+                tool, args, reason, usage = self.model.choose(question, history)
+            except Exception as exc:
+                tool, args, reason, usage = "search_kb", {"query": question}, f"Router unavailable; safe search fallback ({type(exc).__name__})", {}
+            if tool == "refresh_official_page" and not URL.search(question):
+                tool, args, reason = "search_kb", {"query": question}, "No explicit official URL; search existing evidence"
+        if tool == "search_kb" and history and re.search(r"^(그럼|그러면|what about|how about|and )", question, re.I):
+            current_school = SCHOOL.search(question)
+            previous_questions = [m["content"] for m in history if m.get("role") == "user"]
+            if current_school and previous_questions:
+                previous = previous_questions[-1]
+                contextual = SCHOOL.sub(current_school.group(0), previous, count=1)
+                if contextual != previous:
+                    args["query"] = contextual
+                    reason = "Carry forward the previous admission topic and year for this school"
+        if tool == "search_kb" and not isinstance(args.get("query"), str):
+            args["query"] = question
+        elapsed = int((time.monotonic() - started) * 1000)
+        step = {"tool": "route", "reason": reason, "duration_ms": elapsed, "result": tool}
+        self.knowledge.log_step(state["session_id"], "route", reason, elapsed, {"selected": tool})
+        return {"tool": tool, "args": args, "reason": reason, "steps": [step], "usage": usage}
+
+    def _execute(self, state):
+        name = state["tool"]
+        reason = state["reason"]
+        args = state.get("args", {})
+        steps = list(state.get("steps", []))
+        started = time.monotonic()
+        evidence: list[Evidence] = []
+        result: dict[str, Any]
+        try:
+            if name == "refresh_official_page":
+                url = str(args.get("url") or "")
+                result = self.knowledge.refresh(url)
+                refresh_result = result
+                elapsed = int((time.monotonic() - started) * 1000)
+                steps.append({"tool": name, "reason": reason, "duration_ms": elapsed, "result": result})
+                self.knowledge.log_step(state["session_id"], name, reason, elapsed, result)
+                started = time.monotonic()
+                direct = self.knowledge.by_url(url)
+                related = self.knowledge.search(result["title"], limit=3)
+                evidence = ([direct] if direct else []) + [item for item in related if item.url != url][:2]
+                name = "search_kb"
+                reason = "Search after refreshing the official page"
+                result = {"hits": len(evidence), "sources": [{"url": e.url, "score": e.score} for e in evidence]}
+                args = {**args, "refresh_result": refresh_result}
+            elif name == "get_system_status":
+                result = self.knowledge.status()
+            else:
+                query = str(args.get("query") or state["question"])[:1000]
+                candidates = self.knowledge.search(query, limit=10)
+                year = YEAR.search(query)
+                if year:
+                    candidates = [item for item in candidates if item.academic_year == int(year.group())]
+                evidence = candidates[:3]
+                if re.search(r"지원\s*자격|eligibility", query, re.I) and evidence and evidence[0].source_type == "pdf" and re.search(r"지원\s*자격", evidence[0].snippet):
+                    evidence = evidence[:1]
+                result = {"query": query, "hits": len(evidence), "sources": [{"url": e.url, "score": e.score} for e in evidence]}
+            elapsed = int((time.monotonic() - started) * 1000)
+            steps.append({"tool": name, "reason": reason, "duration_ms": elapsed, "result": result})
+            self.knowledge.log_step(state["session_id"], name, reason, elapsed, result)
+            return {"evidence": evidence, "steps": steps, "args": {**args, "tool_result": result}}
+        except Exception as exc:
+            elapsed = int((time.monotonic() - started) * 1000)
+            result = {"error": str(exc)}
+            steps.append({"tool": name, "reason": reason, "duration_ms": elapsed, "result": result})
+            self.knowledge.log_step(state["session_id"], name, reason, elapsed, result)
+            return {"evidence": [], "steps": steps, "args": {**args, "tool_result": result}}
+
+    def _respond(self, state):
+        question = state["question"]
+        english = not re.search(r"[가-힣]", question)
+        if state["tool"] == "clarify":
+            answer = "Which university and admission year are you asking about?" if english else "어느 대학의 몇 학년도 입학 정보를 찾으시나요?"
+            return {"answer": answer, "evidence": [], "steps": state.get("steps", []), "usage": state.get("usage", {})}
+        if state["tool"] == "unsupported":
+            answer = ("현재 서울대·고려대·UNIST 자료만 색인되어 있어 해당 대학의 입시 정보는 확인할 수 없습니다."
+                      if not english else "Only SNU, Korea University, and UNIST are indexed, so I cannot verify that university's admission information.")
+            return {"answer": answer, "evidence": [], "steps": state.get("steps", []), "usage": state.get("usage", {})}
+        result = state.get("args", {}).get("tool_result", {})
+        if "error" in result:
+            answer = f"확인 중 오류가 발생했습니다: {result['error']}" if not english else f"The check failed: {result['error']}"
+            return {"answer": answer}
+        if state["tool"] == "get_system_status":
+            data = result
+            answer = (f"저장 문서 {sum(data['documents'].values())}건, 임베딩 청크 {data['embedded_chunks']}/{data['chunks']}개입니다. 생성 모델은 {data['generation_model']}, 실행 상태는 {data['runtime']}입니다."
+                      if not english else f"There are {sum(data['documents'].values())} documents and {data['embedded_chunks']}/{data['chunks']} embedded chunks. Model: {data['generation_model']}; runtime: {data['runtime']}.")
+            return {"answer": answer, "evidence": []}
+        evidence = state.get("evidence", [])
+        requested_year = YEAR.search(str(state.get("args", {}).get("query") or question))
+        if not evidence or (requested_year and not any(e.academic_year == int(requested_year.group()) for e in evidence)):
+            answer = ("요청하신 학년도에 대해 확인된 공식 근거가 없습니다. 학교와 전형을 구체적으로 알려주시거나 공식 입학 공지를 확인해 주세요."
+                      if not english else "I could not verify this admission year from the indexed official notices. Please specify the university and program or check the official admissions page.")
+            return {"answer": answer, "evidence": []}
+        started = time.monotonic()
+        try:
+            answer_question = (str(state.get("args", {}).get("query") or question)
+                               if state.get("reason", "").startswith("Carry forward") else question)
+            answer, usage = self.model.answer(answer_question, state.get("history", []), evidence)
+            if not answer:
+                raise ValueError("empty model answer")
+            citations = [int(n) for n in re.findall(r"\[(\d+)\]", answer)]
+            if not citations or any(n < 1 or n > len(evidence) for n in citations):
+                answer = re.sub(r"\[\d+\]", "", answer).strip()
+                answer += " [1]"
+        except Exception as exc:
+            answer = ("근거 문서는 찾았지만 로컬 모델의 답변을 생성하지 못했습니다. 아래 원문을 확인해 주세요."
+                      if not english else "I found source documents, but the local model could not generate an answer. Please check the sources below.")
+            usage = {"error": type(exc).__name__}
+        if state["tool"] == "refresh_official_page":
+            refresh = state.get("args", {}).get("refresh_result", {})
+            if refresh:
+                if refresh["action"] == "unchanged":
+                    prefix = "공식 공지를 다시 확인했습니다. 변경이 없어 기존 벡터를 유지했습니다." if not english else "I checked the official notice again. It has not changed, so the existing vectors remain valid."
+                else:
+                    action = "새로 수집" if refresh["action"] == "inserted" else "내용 갱신"
+                    prefix = (f"공식 공지를 {action}하고 청크 {refresh['embedded_chunks']}개를 임베딩했습니다."
+                              if not english else f"I {refresh['action']} the official notice and embedded {refresh['embedded_chunks']} chunks.")
+                answer = prefix + "\n\n" + answer
+        elapsed = int((time.monotonic() - started) * 1000)
+        steps = list(state.get("steps", []))
+        steps.append({"tool": "qwen_answer", "reason": "Generate a cited answer from retrieved official excerpts", "duration_ms": elapsed,
+                      "result": {"model": self.model.model_name, "usage": usage}})
+        self.knowledge.log_step(state["session_id"], "qwen_answer", "Generate cited answer", elapsed, usage)
+        merged = dict(state.get("usage", {}))
+        for key, value in usage.items():
+            if isinstance(value, int):
+                merged[key] = merged.get(key, 0) + value
+        return {"answer": answer, "steps": steps, "usage": merged}
+
+    def run(self, question: str, session_id: str, history: list[dict[str, str]] | None = None):
+        state = self.graph.invoke({"question": question, "session_id": session_id, "history": history or [],
+                                   "steps": [], "evidence": [], "usage": {}})
+        return {"answer": state["answer"], "sources": [e.json() for e in state.get("evidence", [])],
+                "steps": state.get("steps", []), "usage": state.get("usage", {})}

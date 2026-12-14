@@ -1,0 +1,21 @@
+{
+  "uid": "admissions-local",
+  "title": "Graduate Admissions Agent",
+  "tags": ["admissions", "ollama", "local"],
+  "timezone": "browser",
+  "schemaVersion": 41,
+  "version": 1,
+  "refresh": "5s",
+  "time": {"from": "now-1h", "to": "now"},
+  "panels": [
+    {"id": 1, "title": "Indexed documents by source", "type": "stat", "gridPos": {"h": 6, "w": 8, "x": 0, "y": 0}, "datasource": {"type": "prometheus", "uid": "admissions-prometheus"}, "targets": [{"expr": "admissions_documents", "legendFormat": "{{source}}"}]},
+    {"id": 2, "title": "Embedded / total chunks", "type": "stat", "gridPos": {"h": 6, "w": 8, "x": 8, "y": 0}, "datasource": {"type": "prometheus", "uid": "admissions-prometheus"}, "targets": [{"expr": "admissions_chunks", "legendFormat": "{{state}}"}]},
+    {"id": 3, "title": "Ollama tokens per minute", "type": "timeseries", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 6}, "datasource": {"type": "prometheus", "uid": "admissions-prometheus"}, "targets": [{"expr": "sum by (phase, kind) (rate(admissions_ollama_tokens_total[1m])) * 60", "legendFormat": "{{phase}} {{kind}}"}]},
+    {"id": 4, "title": "Ollama average call latency", "type": "timeseries", "gridPos": {"h": 8, "w": 12, "x": 12, "y": 6}, "datasource": {"type": "prometheus", "uid": "admissions-prometheus"}, "targets": [{"expr": "sum by (phase) (rate(admissions_ollama_seconds_sum[5m])) / sum by (phase) (rate(admissions_ollama_seconds_count[5m]))", "legendFormat": "{{phase}} seconds"}]},
+    {"id": 5, "title": "Tool calls", "type": "timeseries", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 14}, "datasource": {"type": "prometheus", "uid": "admissions-prometheus"}, "targets": [{"expr": "sum by (tool, outcome) (increase(admissions_tool_calls_total[5m]))", "legendFormat": "{{tool}} {{outcome}}"}]},
+    {"id": 6, "title": "Crawl events", "type": "timeseries", "gridPos": {"h": 8, "w": 12, "x": 12, "y": 14}, "datasource": {"type": "prometheus", "uid": "admissions-prometheus"}, "targets": [{"expr": "admissions_crawl_events", "legendFormat": "{{status}}"}]},
+    {"id": 7, "title": "Backend container memory", "type": "timeseries", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 22}, "datasource": {"type": "prometheus", "uid": "admissions-prometheus"}, "fieldConfig": {"defaults": {"unit": "bytes"}}, "targets": [{"expr": "admissions_container_memory_bytes", "legendFormat": "memory"}]},
+    {"id": 8, "title": "Backend container CPU cores", "type": "timeseries", "gridPos": {"h": 8, "w": 12, "x": 12, "y": 22}, "datasource": {"type": "prometheus", "uid": "admissions-prometheus"}, "targets": [{"expr": "rate(admissions_container_cpu_seconds_total[1m])", "legendFormat": "CPU cores"}]},
+    {"id": 9, "title": "Ollama reported VRAM allocation (0 = CPU or unavailable)", "type": "stat", "gridPos": {"h": 6, "w": 12, "x": 0, "y": 30}, "datasource": {"type": "prometheus", "uid": "admissions-prometheus"}, "fieldConfig": {"defaults": {"unit": "bytes"}}, "targets": [{"expr": "admissions_ollama_model_vram_bytes", "legendFormat": "VRAM"}]}
+  ]
+}

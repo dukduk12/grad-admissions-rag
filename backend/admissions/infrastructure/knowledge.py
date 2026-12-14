@@ -1,0 +1,142 @@
+"""PostgreSQL, pgvector and public-page refresh adapter."""
+
+import json
+import os
+import re
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import numpy as np
+import requests
+import yaml
+from pgvector.psycopg import register_vector
+
+from ..domain.models import Evidence
+from . import database
+from .embedding import MODEL as EMBEDDING_MODEL, _vectors
+from .scraper import Collector
+from . import telemetry
+
+
+class PgKnowledge:
+    def __init__(self):
+        self.ollama_url = os.getenv("OLLAMA_URL", "http://ollama:11434").rstrip("/")
+        self.sources = yaml.safe_load(Path("backend/config/sources.yaml").read_text(encoding="utf-8"))["sources"]
+
+    def search(self, query, limit=5):
+        vector = np.array(_vectors(self.ollama_url, [query])[0], dtype=np.float32)
+        requested_round = "first" if re.search(r"1\s*차|first round", query, re.I) else "second" if re.search(r"2\s*차|second round", query, re.I) else None
+        general_eligibility = bool(re.search(r"지원\s*자격|eligibility", query, re.I)) and not re.search(r"특별전형|SK온|삼성|LG전자|special track", query, re.I)
+        source = ("snu" if re.search(r"서울대|서울대학교|\bSNU\b|Seoul National", query, re.I) else
+                  "korea" if re.search(r"고려대|고려대학교|Korea University", query, re.I) else
+                  "unist" if re.search(r"UNIST|울산과학기술원", query, re.I) else None)
+        with database.connection() as conn:
+            register_vector(conn)
+            rows = conn.execute("""SELECT d.source,d.title,d.url,c.text_content,
+                    round((1-(c.embedding <=> %s))::numeric,4),
+                    d.published_at,d.academic_year,d.collected_at,
+                    d.source_type,d.parent_url,d.admission_round,c.page_number
+                FROM chunks c JOIN documents d ON d.id=c.document_id
+                WHERE c.embedding IS NOT NULL AND (%s::text IS NULL OR d.source=%s)
+                ORDER BY c.embedding <=> %s LIMIT %s""", (vector, source, source, vector, max(limit, 50) if general_eligibility else limit)).fetchall()
+        evidence = [Evidence(source=r[0], title=r[1], url=r[2], snippet=r[3], score=float(r[4]),
+                         published_at=r[5].isoformat() if r[5] else None, academic_year=r[6],
+                         collected_at=r[7].isoformat() if r[7] else None,
+                         source_type=r[8], parent_url=r[9], admission_round=r[10], page_number=r[11]) for r in rows]
+        if requested_round:
+            evidence = [item for item in evidence if item.source_type != "pdf" or item.admission_round == requested_round]
+        if general_eligibility:
+            def eligibility_score(item):
+                score = item.score
+                if item.source_type == "pdf" and item.page_number and item.page_number <= 8:
+                    score += 0.22
+                    if re.search(r"지원\s*자격", item.snippet) and re.search(r"석사과정|석사·박사", item.snippet):
+                        score += 0.45
+                return score
+
+            evidence.sort(key=eligibility_score, reverse=True)
+        return evidence[:limit]
+
+    def _source_for_url(self, url):
+        parsed = urlparse(url)
+        if parsed.scheme != "https" or parsed.fragment:
+            raise ValueError("An HTTPS official notice URL is required")
+        for name, config in self.sources.items():
+            if parsed.netloc != config["domain"]:
+                continue
+            q = parse_qs(parsed.query)
+            if name == "snu" and parsed.path == "/graduate/general/notice" and q.get("md") == ["v"] and "bbsidx" in q:
+                return name, config
+            if name == "korea" and parsed.path == "/community/notice_view.html" and "no" in q:
+                return name, config
+            if name == "unist" and parsed.path == "/admg/community/notice.do" and q.get("mode") == ["view"] and "articleNo" in q:
+                return name, config
+        raise ValueError("URL is outside the configured official notice paths")
+
+    def by_url(self, url):
+        with database.connection() as conn:
+            row = conn.execute("""SELECT d.source,d.title,d.url,c.text_content,d.published_at,d.academic_year,d.collected_at,
+                    d.source_type,d.parent_url,d.admission_round,c.page_number
+                FROM documents d JOIN chunks c ON c.document_id=d.id
+                WHERE d.url=%s ORDER BY c.chunk_index LIMIT 1""", (url,)).fetchone()
+        if not row:
+            return None
+        return Evidence(source=row[0], title=row[1], url=row[2], snippet=row[3], score=1.0,
+                        published_at=row[4].isoformat() if row[4] else None, academic_year=row[5],
+                        collected_at=row[6].isoformat() if row[6] else None,
+                        source_type=row[7], parent_url=row[8], admission_round=row[9], page_number=row[10])
+
+    def refresh(self, url):
+        name, config = self._source_for_url(url)
+        with database.connection() as conn:
+            known = conn.execute("SELECT 1 FROM documents WHERE url=%s", (url,)).fetchone() is not None
+        if not known and url not in config.get("holdout_urls", []):
+            raise ValueError("Only indexed or preapproved demo URLs can be refreshed")
+        collector = Collector(config)
+        doc = collector.extract(name, url, collector.get(url))
+        if doc is None:
+            raise ValueError("The page has no usable admissions body")
+        action = database.save_document(doc)
+        with database.connection() as conn:
+            document_id, = conn.execute("SELECT id FROM documents WHERE url=%s", (url,)).fetchone()
+            rows = conn.execute("SELECT id,text_content FROM chunks WHERE document_id=%s AND embedding IS NULL ORDER BY id", (document_id,)).fetchall()
+        if rows:
+            vectors = _vectors(self.ollama_url, [row[1] for row in rows])
+            with database.connection() as conn:
+                register_vector(conn)
+                with conn.cursor() as cur:
+                    for row, vector in zip(rows, vectors):
+                        cur.execute("UPDATE chunks SET embedding=%s WHERE id=%s", (np.array(vector, dtype=np.float32), row[0]))
+        database.event(name, url, action, "agent refresh")
+        return {"action": action, "url": url, "title": doc["title"], "embedded_chunks": len(rows)}
+
+    def status(self):
+        data = database.stats()
+        data["embedding_model"] = EMBEDDING_MODEL
+        data["generation_model"] = os.getenv("QWEN_MODEL", "qwen2.5:3b")
+        try:
+            models = requests.get(f"{self.ollama_url}/api/ps", timeout=5).json().get("models", [])
+            matching = [m for m in models if m.get("name", "").startswith(data["generation_model"])]
+            vram_bytes = sum(int(m.get("size_vram") or 0) for m in matching)
+            telemetry.OLLAMA_VRAM.set(vram_bytes)
+            data["runtime"] = "GPU" if vram_bytes > 0 else "CPU / no measured GPU allocation"
+        except requests.RequestException:
+            data["runtime"] = "Ollama status unavailable"
+        return data
+
+    def log_step(self, session_id, name, reason, duration_ms, data):
+        with database.connection() as conn:
+            conn.execute("INSERT INTO agent_events(session_id,tool_name,reason,duration_ms,event_data) VALUES (%s,%s,%s,%s,%s::jsonb)",
+                         (session_id, name, reason, duration_ms, json.dumps(data, ensure_ascii=False, default=str)))
+        telemetry.observe_tool(name, duration_ms, "error" if "error" in data else "ok")
+
+    def collect_metrics(self):
+        with database.connection() as conn:
+            for source, count in conn.execute("SELECT source,count(*) FROM documents GROUP BY source"):
+                telemetry.DOCUMENTS.labels(source).set(count)
+            total, embedded = conn.execute("SELECT count(*),count(embedding) FROM chunks").fetchone()
+            telemetry.CHUNKS.labels("total").set(total)
+            telemetry.CHUNKS.labels("embedded").set(embedded)
+            for status, count in conn.execute("SELECT status,count(*) FROM crawl_events GROUP BY status"):
+                telemetry.CRAWL_EVENTS.labels(status).set(count)
+        telemetry.collect_cgroup()

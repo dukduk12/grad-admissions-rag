@@ -1,0 +1,28 @@
+rounds:
+  snu-2027-spring:
+    source: snu
+    academic_year: 2027
+    semester: spring
+    admission_round: general
+    title: 2027학년도 서울대학교 대학원 신입생 전기모집 안내 (PDF)
+    parent_url: https://admission.snu.ac.kr/graduate/general/notice?md=v&bbsidx=174422
+    pdf_url: https://admission.snu.ac.kr/graduate/general/notice?md=down&bbsidx=174422&fileidx=55886
+    published_at: 2026-08-26
+  unist-2027-spring-1:
+    source: unist
+    academic_year: 2027
+    semester: spring
+    admission_round: first
+    title: 2027학년도 UNIST 대학원과정 전기 1차 신입생 모집요강 (PDF)
+    parent_url: https://adm-g.unist.ac.kr/admg/admission/electricity-1st.do
+    pdf_url: https://adm-g.unist.ac.kr/admg/admission/electricity-1st.do?articleNo=254637&attachNo=584784&mode=download
+    published_at: null
+  unist-2027-spring-2:
+    source: unist
+    academic_year: 2027
+    semester: spring
+    admission_round: second
+    title: 2027학년도 UNIST 대학원과정 전기 2차 신입생 모집요강 (PDF)
+    parent_url: https://adm-g.unist.ac.kr/admg/community/notice.do?mode=view&articleNo=307607
+    pdf_url: https://adm-g.unist.ac.kr/admg/community/notice.do?mode=download&articleNo=307607&attachNo=592194
+    published_at: null

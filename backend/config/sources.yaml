@@ -1,0 +1,24 @@
+sources:
+  snu:
+    name: Seoul National University Graduate Admissions
+    domain: admission.snu.ac.kr
+    list_url: https://admission.snu.ac.kr/graduate/general/notice
+    max_pages: 3
+    static_urls: []
+    holdout_urls:
+      - https://admission.snu.ac.kr/graduate/general/notice?md=v&bbsidx=176660
+  korea:
+    name: Korea University Graduate School
+    domain: graduate.korea.ac.kr
+    list_url: https://graduate.korea.ac.kr/community/notice.html?cate%5B%5D=1
+    max_pages: 7
+    static_urls: []
+    holdout_urls: []
+  unist:
+    name: UNIST Graduate Admissions
+    domain: adm-g.unist.ac.kr
+    list_url: https://adm-g.unist.ac.kr/admg/community/notice.do
+    max_pages: 20
+    static_urls: []
+    holdout_urls:
+      - https://adm-g.unist.ac.kr/admg/community/notice.do?mode=view&articleNo=308605

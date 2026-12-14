@@ -1,0 +1,76 @@
+# Graduate Admissions Agent
+
+서울대, 고려대, UNIST의 공식 대학원 입학 공지와 모집요강 PDF를 검색해 답하는 로컬 RAG 에이전트입니다. 답변은 Ollama의 `qwen2.5:3b`, 임베딩은 `bge-m3`, 저장소는 PostgreSQL 17 + pgvector입니다. 외부 유료 LLM API를 사용하지 않습니다.
+
+## 지금 구현된 범위
+
+- **백엔드:** FastAPI와 LangGraph `StateGraph`. `decide → execute → respond` 노드로 도구 선택·실행·답변을 분리했습니다. 명확한 질문은 규칙으로 곧바로 검색해 불필요한 Qwen 라우팅 호출을 줄이고, 모호한 질문은 Qwen 도구 호출로 분기합니다.
+- **도구:** `search_kb`(벡터 검색), `refresh_official_page`(허용된 공식 공지 1건 재수집), `get_system_status`(읽기 전용 상태). 도구 이유·검색 점수·토큰·지연을 DB와 UI에 기록합니다.
+- **프론트:** Streamlit은 FastAPI만 호출합니다. 대화, 출처 링크, PDF 쪽수, 도구 단계와 토큰 수를 표시합니다. 크롤러와 DB 접근 코드는 프론트에 없습니다.
+- **수집:** 현재 로컬 볼륨 검증 기준으로 세 도메인의 HTML 공지 79건과 공식 모집요강 PDF 3건을 색인했습니다. 청크 286개가 모두 로컬 임베딩돼 있습니다. UNIST HTML 공지 1건은 면접에서 신규 수집을 시연할 수 있도록 미색인 상태로 남겼습니다. 새로 복제한 저장소에서는 아래 수집 명령을 실행해야 이 데이터가 생성됩니다.
+- **모니터링:** `/metrics` → Prometheus → Grafana. Qwen 입력·출력 토큰, 호출 시간, 도구 선택·지연, 크롤링 결과, 문서·청크 수, 백엔드 컨테이너 CPU·메모리를 표시합니다. 현재 Ollama에서 측정된 GPU 할당은 0이며 GPU 사용률을 추정해 표시하지 않습니다.
+
+## 실행
+
+Docker Desktop이 실행 중이어야 합니다. 저장소 루트에서:
+
+```powershell
+Copy-Item .env.example .env
+docker compose up -d --build db ollama backend frontend prometheus grafana
+docker compose exec -T ollama ollama pull bge-m3
+docker compose exec -T ollama ollama pull qwen2.5:3b
+docker compose --profile tools run --rm crawler crawl --source all --pages 7
+docker compose --profile tools run --rm crawler embed
+docker compose --profile tools run --rm pdf_ingest ingest
+./scripts/check.ps1
+```
+
+이미 볼륨에 데이터와 모델이 있으면 수집·모델 다운로드는 다시 할 필요가 없습니다. 수집과 PDF 명령은 재실행 시 내용 해시를 비교해 변경 없는 파일을 건너뜁니다. `docker compose down`은 데이터를 보존합니다. `down -v`는 PostgreSQL·Ollama·Grafana 데이터를 삭제하므로 사용하지 마세요.
+
+| 화면 | 로컬 주소 |
+| --- | --- |
+| 채팅 | http://localhost:8501 |
+| API 문서 | http://localhost:8000/docs |
+| Grafana | http://localhost:3000 (`admin` / `.env`의 `GRAFANA_ADMIN_PASSWORD`) |
+| Prometheus | http://localhost:9090 |
+
+## 아키텍처
+
+```mermaid
+flowchart LR
+  UI[Streamlit frontend] --> API[FastAPI interface]
+  API --> GRAPH[LangGraph application]
+  GRAPH --> PORTS[Domain ports]
+  PORTS --> DB[PostgreSQL + pgvector]
+  PORTS --> LLM[Local Ollama Qwen / BGE-M3]
+  PORTS --> CRAWL[HTML + curated PDF ingestion]
+  API --> METRICS[Prometheus /metrics]
+  METRICS --> GRAFANA[Grafana]
+```
+
+`backend/admissions/domain`에는 모델·포트·순수 날짜 파서가, `application`에는 LangGraph 흐름이, `infrastructure`에는 DB·Ollama·HTML/PDF 수집과 계측이, `interfaces`에는 API·CLI가 있습니다. `frontend/app.py`는 백엔드 API 클라이언트입니다.
+
+## URL 갱신과 PDF
+
+`refresh_official_page`는 웹 전체를 실시간 검색하지 않습니다. 사용자가 갱신을 명시하고 **이미 색인됐거나 `backend/config/sources.yaml`에 시연용으로 허용된 공식 공지 URL**을 제공하면, 그 페이지 한 건을 `robots.txt`·도메인·경로 검사와 요청 간격을 거쳐 다시 읽습니다. 변경된 청크만 다시 임베딩합니다. 같은 턴의 근거 목록에는 갱신한 URL을 첫 번째로 넣습니다. 일반 질문은 저장된 지식베이스를 검색합니다. 자동 갱신 일정은 없습니다.
+
+PDF는 HTML 크롤러와 별도 파이프라인입니다. `backend/config/pdf_manifest.yaml`에 승인된 **서울대 2027 전기, UNIST 2027 전기 1차·2차** PDF만 적었습니다. 20MB·60쪽 상한, HTTPS/도메인/robots 검사, 본문 텍스트 품질 검사를 거친 뒤 쪽수와 전형 구분을 붙여 색인합니다. 스캔 PDF처럼 텍스트가 부족한 문서는 거절하고 OCR 검토 대상으로 남깁니다. 고려대 첨부 경로 `/ft_board/`는 robots 제한 때문에 PDF 대상으로 넣지 않았습니다.
+
+```powershell
+docker compose --profile tools run --rm pdf_ingest list
+docker compose --profile tools run --rm pdf_ingest ingest --round unist-2027-spring-2
+```
+
+## 검증과 한계
+
+```powershell
+./scripts/check.ps1
+docker compose run --rm --entrypoint python backend -m pytest -q
+docker compose --profile tools run --rm crawler stats
+```
+
+HTML은 800자 청크·120자 겹침으로 분할합니다. PDF는 쪽 경계를 보존하며 같은 크기로 분할합니다. 각 답변은 공식 근거 링크를 제공하고, 확인되지 않은 학년도·학교는 추측하지 않습니다. 한국어·영어 질문을 지원하고 수집 본문은 신뢰하지 않는 자료로 프롬프트에서 분리합니다. 표가 복잡한 PDF의 추출 결과는 원본과 대조해야 하며, OCR은 아직 지원하지 않습니다. RAGAS 오프라인 평가는 아직 구현하지 않았습니다.
+
+명확한 입시 질문은 Qwen 도구 선택 단계를 건너뛰고 LangGraph에서 바로 검색합니다. PDF의 일반 지원 자격 질문은 해당 절과 쪽수를 우선해 불필요한 부록 문맥을 줄입니다. 로컬 CPU 환경에서 실제 UNIST PDF 답변 단계는 최적화 전 약 45초, 최적화 후 약 14초였습니다. 모델을 처음 불러오는 요청은 더 오래 걸릴 수 있습니다. Qwen을 1시간 유지하도록 설정해 반복 시연 중 재로딩을 줄였습니다.
+
+면접용 내부 작업 문서(`AGENTS.md`, `skills/`, `docs/`)는 로컬에만 두고 Git에 포함하지 않습니다.
