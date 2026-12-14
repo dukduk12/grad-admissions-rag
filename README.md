@@ -2,6 +2,14 @@
 
 서울대, 고려대, UNIST의 공식 대학원 입학 공지와 모집요강 PDF를 검색해 답하는 로컬 RAG 에이전트입니다. 답변은 Ollama의 `qwen2.5:3b`, 임베딩은 `bge-m3`, 저장소는 PostgreSQL 17 + pgvector입니다. 외부 유료 LLM API를 사용하지 않습니다.
 
+| 수집 사이트 | 공식 도메인 |
+| --- | --- |
+| 서울대학교 대학원 입학 | `admission.snu.ac.kr` |
+| 고려대학교 대학원 | `graduate.korea.ac.kr` |
+| UNIST 대학원 입학 | `adm-g.unist.ac.kr` |
+
+현재 시연 PC는 Intel Core Ultra 9 185H(16코어, 22논리 프로세서), RAM 약 32GB입니다. Ollama가 보고한 `qwen2.5:3b` 실행 장치는 100% CPU이며 측정된 GPU 할당은 0입니다. 다른 PC에서는 처리 시간이 달라질 수 있습니다.
+
 ## 지금 구현된 범위
 
 - **백엔드:** FastAPI와 LangGraph `StateGraph`. `decide → execute → respond` 노드로 도구 선택·실행·답변을 분리했습니다. 명확한 질문은 규칙으로 곧바로 검색해 불필요한 Qwen 라우팅 호출을 줄이고, 모호한 질문은 Qwen 도구 호출로 분기합니다.
@@ -71,6 +79,35 @@ PDF는 HTML 크롤러와 별도 파이프라인입니다. `backend/config/pdf_ma
 docker compose --profile tools run --rm pdf_ingest list
 docker compose --profile tools run --rm pdf_ingest ingest --round unist-2027-spring-2
 ```
+
+## 면접 시연: 신규 공지 → 임베딩 → 답변 → Grafana
+
+아래 URL은 시연용으로 허용된 UNIST 공식 공지입니다. 현재 로컬 DB에는 넣지 않아 `inserted`를 보여 줄 수 있습니다. 면접 전에 전체 HTML 크롤러를 다시 실행하면 이 공지가 먼저 색인될 수 있으므로 시연 전에는 `crawler crawl`을 실행하지 마세요.
+
+```powershell
+$demoUrl = 'https://adm-g.unist.ac.kr/admg/community/notice.do?mode=view&articleNo=308605'
+docker compose up -d db ollama backend frontend prometheus grafana
+./scripts/check.ps1
+docker compose exec -T db psql -U admissions -d admissions -tAc "SELECT count(*) FROM documents WHERE url='$demoUrl';"
+docker compose --profile tools run --rm crawler stats
+```
+
+첫 SQL 결과가 `0`인지 확인합니다. Streamlit `http://localhost:8501`에 아래 문장을 그대로 입력합니다.
+
+```text
+이 URL을 새로고침해줘: https://adm-g.unist.ac.kr/admg/community/notice.do?mode=view&articleNo=308605
+```
+
+채팅의 **내부 동작**에서 `refresh_official_page` 결과가 `inserted`, `embedded_chunks`가 1 이상인지 봅니다. 같은 답변의 근거에 새 URL이 표시됩니다. 이어서 터미널에서 DB에 들어간 문서와 임베딩을 확인합니다.
+
+```powershell
+docker compose exec -T db psql -U admissions -d admissions -c "SELECT d.title, count(c.id) AS chunks, count(c.embedding) AS embedded FROM documents d LEFT JOIN chunks c ON c.document_id=d.id WHERE d.url='$demoUrl' GROUP BY d.title;"
+docker compose --profile tools run --rm crawler search 'UNIST 2027 전기 1차 수강신청 미완료 등록금 미납 등록후포기 자동' --limit 10
+```
+
+`chunks = embedded`이고 검색 결과에 위 URL이 있으면 pgvector 적재와 검색까지 확인한 것입니다. Streamlit에 **“UNIST 2027학년도 전기 1차 등록후포기 안내에서 수강신청 미완료나 등록금 미납이면 자동으로 등록포기 처리되나요?”**라고 묻습니다. 답변의 공식 출처 링크와 `route → search_kb → qwen_answer` 단계, 입력·출력 토큰을 보여 줍니다. 원문은 자동 처리되지 않는다고 안내합니다. 원문에 학년도 표기가 엇갈리는 부분이 있으므로 이 시연에서는 날짜를 묻지 않습니다.
+
+마지막으로 `http://localhost:3000/d/admissions-local/graduate-admissions-agent`를 엽니다. `Indexed documents by source`, `Embedded / total chunks`, `Crawl events`, `Tool calls`, `Ollama tokens per minute` 패널을 차례로 보여 줍니다. Prometheus는 5초마다 수집합니다. 로그인은 `admin` / `.env`의 `GRAFANA_ADMIN_PASSWORD`이며 `.env`가 없으면 `local_dev_only`입니다. 이미 이 URL을 수집했다면 재실행 결과는 `unchanged`가 되므로 `inserted` 시연은 한 번만 가능합니다.
 
 ## 검증과 한계
 
