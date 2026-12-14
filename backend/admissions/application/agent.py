@@ -7,11 +7,17 @@ from typing import Any, TypedDict
 from langgraph.graph import END, START, StateGraph
 
 from ..domain.models import Evidence, KnowledgePort, ModelPort
+from ..domain.language import is_english
 
 
 URL = re.compile(r"https://[^\s<>\]\)]+")
 YEAR = re.compile(r"20\d{2}")
-SCHOOL = re.compile(r"서울대|서울대학교|고려대|고려대학교|UNIST|SNU|Korea University", re.I)
+SCHOOL = re.compile(r"서울대|서울대학교|고려대|고려대학교|UNIST|SNU|Seoul National|Korea University", re.I)
+REFRESH = re.compile(r"갱신|재수집|수집해|새로고침|다시\s*읽|다시\s*가져|refresh|re-crawl|update", re.I)
+
+
+def asked_year(text: str):
+    return YEAR.search(URL.sub("", text))
 
 
 class AgentState(TypedDict, total=False):
@@ -44,25 +50,25 @@ class AdmissionsAgent:
     def _decide(self, state):
         question = state["question"].strip()
         history = state.get("history", [])
-        if re.search(r"KAIST|POSTECH|연세대|한양대|성균관대", question, re.I):
+        if re.search(r"KAIST|POSTECH|연세대|Yonsei|한양대|Hanyang|성균관대|Sungkyunkwan", question, re.I):
             return {"tool": "unsupported", "args": {}, "reason": "University outside the indexed sources", "usage": {}}
-        if len(question) < 3 or (not history and not URL.search(question) and not YEAR.search(question)
-                                 and not re.search(r"서울대|고려대|UNIST|SNU|Korea University|어느|which", question, re.I)
+        if len(question) < 3 or (not history and not URL.search(question) and not asked_year(question)
+                                 and not re.search(r"서울대|고려대|UNIST|SNU|Seoul National|Korea University|어느|which", question, re.I)
                                  and re.search(r"입학|대학원|admission", question, re.I)):
             return {"tool": "clarify", "args": {}, "reason": "School or admission year is missing", "usage": {}}
         started = time.monotonic()
-        if re.search(r"갱신|재수집|수집해|새로고침|refresh|re-crawl", question, re.I) and URL.search(question):
+        if REFRESH.search(question) and URL.search(question):
             tool, args, reason, usage = "refresh_official_page", {"url": URL.search(question).group(0)}, "User explicitly requested a page refresh", {}
         elif re.search(r"시스템|상태|몇 건|문서 수|토큰|모델 상태|system status|how many documents", question, re.I):
             tool, args, reason, usage = "get_system_status", {}, "User asked for the bot's operational status", {}
-        elif SCHOOL.search(question) or YEAR.search(question) or (history and re.search(r"^(그럼|그러면|what about|how about|and )", question, re.I)):
+        elif SCHOOL.search(question) or asked_year(question) or (history and re.search(r"^(그럼|그러면|what about|how about|and )", question, re.I)):
             tool, args, reason, usage = "search_kb", {"query": question}, "Admission question: search indexed official evidence", {}
         else:
             try:
                 tool, args, reason, usage = self.model.choose(question, history)
             except Exception as exc:
                 tool, args, reason, usage = "search_kb", {"query": question}, f"Router unavailable; safe search fallback ({type(exc).__name__})", {}
-            if tool == "refresh_official_page" and not URL.search(question):
+            if tool == "refresh_official_page" and not (REFRESH.search(question) and URL.search(question)):
                 tool, args, reason = "search_kb", {"query": question}, "No explicit official URL; search existing evidence"
         if tool == "search_kb" and history and re.search(r"^(그럼|그러면|what about|how about|and )", question, re.I):
             current_school = SCHOOL.search(question)
@@ -109,7 +115,7 @@ class AdmissionsAgent:
             else:
                 query = str(args.get("query") or state["question"])[:1000]
                 candidates = self.knowledge.search(query, limit=10)
-                year = YEAR.search(query)
+                year = asked_year(query)
                 if year:
                     candidates = [item for item in candidates if item.academic_year == int(year.group())]
                 evidence = candidates[:3]
@@ -122,14 +128,14 @@ class AdmissionsAgent:
             return {"evidence": evidence, "steps": steps, "args": {**args, "tool_result": result}}
         except Exception as exc:
             elapsed = int((time.monotonic() - started) * 1000)
-            result = {"error": str(exc)}
+            result = {"error": str(exc) if isinstance(exc, (ValueError, PermissionError)) else type(exc).__name__}
             steps.append({"tool": name, "reason": reason, "duration_ms": elapsed, "result": result})
             self.knowledge.log_step(state["session_id"], name, reason, elapsed, result)
             return {"evidence": [], "steps": steps, "args": {**args, "tool_result": result}}
 
     def _respond(self, state):
         question = state["question"]
-        english = not re.search(r"[가-힣]", question)
+        english = is_english(question)
         if state["tool"] == "clarify":
             answer = "Which university and admission year are you asking about?" if english else "어느 대학의 몇 학년도 입학 정보를 찾으시나요?"
             return {"answer": answer, "evidence": [], "steps": state.get("steps", []), "usage": state.get("usage", {})}
@@ -147,7 +153,7 @@ class AdmissionsAgent:
                       if not english else f"There are {sum(data['documents'].values())} documents and {data['embedded_chunks']}/{data['chunks']} embedded chunks. Model: {data['generation_model']}; runtime: {data['runtime']}.")
             return {"answer": answer, "evidence": []}
         evidence = state.get("evidence", [])
-        requested_year = YEAR.search(str(state.get("args", {}).get("query") or question))
+        requested_year = asked_year(str(state.get("args", {}).get("query") or question))
         if not evidence or (requested_year and not any(e.academic_year == int(requested_year.group()) for e in evidence)):
             answer = ("요청하신 학년도에 대해 확인된 공식 근거가 없습니다. 학교와 전형을 구체적으로 알려주시거나 공식 입학 공지를 확인해 주세요."
                       if not english else "I could not verify this admission year from the indexed official notices. Please specify the university and program or check the official admissions page.")
@@ -161,8 +167,8 @@ class AdmissionsAgent:
                 raise ValueError("empty model answer")
             citations = [int(n) for n in re.findall(r"\[(\d+)\]", answer)]
             if not citations or any(n < 1 or n > len(evidence) for n in citations):
-                answer = re.sub(r"\[\d+\]", "", answer).strip()
-                answer += " [1]"
+                answer = ("모델 답변의 공식 근거 인용을 확인하지 못했습니다. 아래 출처 원문을 확인해 주세요."
+                          if not english else "I could not verify the model's source citation. Please check the official sources below.")
         except Exception as exc:
             answer = ("근거 문서는 찾았지만 로컬 모델의 답변을 생성하지 못했습니다. 아래 원문을 확인해 주세요."
                       if not english else "I found source documents, but the local model could not generate an answer. Please check the sources below.")

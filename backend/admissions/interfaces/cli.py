@@ -11,7 +11,7 @@ from ..infrastructure.scraper import Collector
 
 def crawl(source, config, page_limit, document_limit):
     collector = Collector(config)
-    counters = {"inserted": 0, "updated": 0, "unchanged": 0, "skipped": 0, "errors": 0}
+    counters = {"inserted": 0, "updated": 0, "unchanged": 0, "duplicate": 0, "skipped": 0, "errors": 0}
     seen = set()
     urls = list(config.get("static_urls", []))
     for page in range(1, min(page_limit or config["max_pages"], config["max_pages"]) + 1):
@@ -31,6 +31,10 @@ def crawl(source, config, page_limit, document_limit):
         if url in seen:
             continue
         seen.add(url)
+        if url in config.get("holdout_urls", []):
+            counters["skipped"] += 1
+            db.event(source, url, "skipped", "reserved for live refresh demo")
+            continue
         if document_limit and sum(counters[k] for k in ("inserted", "updated", "unchanged")) >= document_limit:
             break
         try:

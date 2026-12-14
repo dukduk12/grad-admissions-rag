@@ -42,7 +42,7 @@ for turn in st.session_state.turns:
     with st.chat_message("user"):
         st.write(turn["question"])
     with st.chat_message("assistant"):
-        st.write(turn["answer"])
+        st.text(turn["answer"])
         if turn.get("worker"):
             st.caption(f"담당 에이전트: {'공식 웹' if turn['worker'] == 'web' else '벡터 RAG'}")
         if turn.get("sources"):
@@ -50,9 +50,10 @@ for turn in st.session_state.turns:
                 for i, source in enumerate(turn["sources"], 1):
                     link = source["url"] + (f"#page={source['page_number']}" if source.get("source_type") == "pdf" and source.get("page_number") else "")
                     score_label = "실시간 공식 웹" if source.get("source_type") == "live_html" else f"유사도 {source['score']:.3f}"
-                    st.markdown(f"**[{i}] [{source['title']}]({link})** · {score_label}")
+                    st.link_button(f"[{i}] {source['title']}", link)
+                    st.caption(score_label)
                     st.caption(f"게시 {source.get('published_at') or '미상'} · 수집 {source.get('collected_at') or '미상'} · {source.get('source_type', 'html').upper()}" + (f" p.{source['page_number']}" if source.get("page_number") else ""))
-                    st.write(source["snippet"][:350])
+                    st.text(source["snippet"][:350])
         with st.expander("내부 동작 · 도구와 지연"):
             for step in turn.get("steps", []):
                 st.markdown(f"**{step['tool']}** · {step['duration_ms']} ms")

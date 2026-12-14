@@ -17,7 +17,7 @@ from ..infrastructure import telemetry
 
 class Message(BaseModel):
     role: str
-    content: str
+    content: str = Field(max_length=2000)
 
 
 class ChatRequest(BaseModel):
@@ -60,7 +60,7 @@ def metrics():
 @app.post("/chat")
 def chat(request: ChatRequest):
     _, agent = services()
-    history = [{"role": m.role, "content": m.content} for m in request.history if m.role in {"user", "assistant"}]
+    history = [{"role": "user", "content": m.content} for m in request.history if m.role == "user"]
     session_id = request.session_id or str(uuid4())
     started = time.monotonic()
     try:

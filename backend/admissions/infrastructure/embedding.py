@@ -13,7 +13,7 @@ MODEL = "bge-m3"
 
 
 def _vectors(base, texts):
-    response = requests.post(f"{base}/api/embed", json={"model": MODEL, "input": texts}, timeout=180)
+    response = requests.post(f"{base}/api/embed", json={"model": MODEL, "input": texts, "keep_alive": "1h"}, timeout=180)
     response.raise_for_status()
     vectors = response.json()["embeddings"]
     if len(vectors) != len(texts) or any(len(vector) != 1024 for vector in vectors):

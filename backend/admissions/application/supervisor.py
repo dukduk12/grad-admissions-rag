@@ -8,7 +8,9 @@ from langgraph.graph import END, START, StateGraph
 
 
 LIVE = re.compile(r"최신|최근|실시간|신규|새로운|새로\s*올라온|latest|newest|recent|live notice", re.I)
-REFRESH = re.compile(r"갱신|재수집|수집해|새로고침|refresh|re-crawl", re.I)
+NOTICE = re.compile(r"공지|모집|입학|notice|announcement|admission", re.I)
+REFRESH = re.compile(r"갱신|재수집|수집해|새로고침|다시\s*읽|다시\s*가져|refresh|re-crawl|update", re.I)
+OUTSIDE = re.compile(r"KAIST|POSTECH|연세대|Yonsei|한양대|Hanyang|성균관대|Sungkyunkwan", re.I)
 URL = re.compile(r"https://[^\s<>\]\)]+")
 
 
@@ -39,9 +41,11 @@ class SupervisorAgent:
     def _route(self, state):
         started = time.monotonic()
         question = state["question"]
-        if REFRESH.search(question) and URL.search(question):
+        if OUTSIDE.search(question):
+            worker, reason = "rag", "University outside approved sources: delegate to the RAG agent for a clear limitation answer"
+        elif REFRESH.search(question) and URL.search(question):
             worker, reason = "web", "Explicit official URL refresh: delegate to the official-web agent"
-        elif LIVE.search(question):
+        elif LIVE.search(question) and NOTICE.search(question):
             worker, reason = "web", "Current notice requested: delegate to the official-web agent"
         else:
             worker, reason = "rag", "Indexed admissions question: delegate to the RAG agent"

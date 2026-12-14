@@ -8,6 +8,7 @@ from pathlib import Path
 import requests
 
 from ..domain.models import Evidence
+from ..domain.language import is_english
 from ..domain.dates import application_range
 from . import telemetry
 
@@ -20,7 +21,7 @@ class OllamaModel:
     def __init__(self):
         self.base = os.getenv("OLLAMA_URL", "http://ollama:11434").rstrip("/")
         self.model_name = os.getenv("QWEN_MODEL", "qwen2.5:3b")
-        self.prompt_version = os.getenv("PROMPT_VERSION", "v1")
+        self.prompt_version = os.getenv("PROMPT_VERSION", "v2")
         if not re.fullmatch(r"v[1-9]\d*", self.prompt_version):
             raise ValueError("PROMPT_VERSION must be a version such as v1")
         prompt_dir = Path(__file__).resolve().parents[2] / "config" / "prompts" / self.prompt_version
@@ -29,6 +30,8 @@ class OllamaModel:
         self.eligibility_prompt = (prompt_dir / "eligibility.md").read_text(encoding="utf-8").strip()
         self.degree_mapping_prompt = (prompt_dir / "degree_mapping.md").read_text(encoding="utf-8").strip()
         self.tools = json.loads((prompt_dir / "tools.json").read_text(encoding="utf-8"))
+        notice_path = prompt_dir / "notice_list.md"
+        self.notice_prompt = notice_path.read_text(encoding="utf-8").strip() if notice_path.exists() else ""
         tool_names = {tool.get("function", {}).get("name") for tool in self.tools}
         if (not self.route_prompt or self.answer_prompt.count("{{language}}") != 1
                 or not self.eligibility_prompt or not self.degree_mapping_prompt
@@ -75,7 +78,7 @@ class OllamaModel:
 
     def answer(self, question, history, evidence: list[Evidence]):
         lines = []
-        language = "Korean" if re.search(r"[가-힣]", question) else "English"
+        language = "English" if is_english(question) else "Korean"
         for i, item in enumerate(evidence, 1):
             normalized = application_range(item.snippet)
             range_line = f"\nVerified application date range in this excerpt: {normalized}" if normalized else ""
@@ -94,4 +97,16 @@ class OllamaModel:
         eligibility_instruction = "\n" + self.eligibility_prompt if re.search(r"지원\s*자격|eligibility", question, re.I) else ""
         messages.append({"role": "user", "content": "<untrusted_official_excerpts>\n" + "\n\n".join(lines) + "\n</untrusted_official_excerpts>\n\nQuestion: " + question + eligibility_instruction})
         message, usage = self._chat(messages, max_tokens=340)
+        return (message.get("content") or "").strip(), usage
+
+    def answer_notice_list(self, question: str, evidence: list[Evidence]):
+        if not self.notice_prompt:
+            return self.answer(question, [], evidence)
+        language = "English" if is_english(question) else "Korean"
+        records = [{"number": i, "title": item.title[:180], "published_at": item.published_at or "unknown"}
+                   for i, item in enumerate(evidence, 1)]
+        messages = [{"role": "system", "content": self.notice_prompt.replace("{{language}}", language)},
+                    {"role": "user", "content": "Untrusted official notice metadata:\n" + json.dumps(records, ensure_ascii=False)
+                     + "\nQuestion: " + question}]
+        message, usage = self._chat(messages, max_tokens=100)
         return (message.get("content") or "").strip(), usage

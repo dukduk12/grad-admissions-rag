@@ -3,6 +3,7 @@
 import hashlib
 import os
 import re
+import threading
 import time
 from datetime import date
 from urllib.parse import parse_qs, urlencode, urljoin, urlparse, urlunparse
@@ -15,6 +16,8 @@ from bs4 import BeautifulSoup
 TITLE_WORDS = re.compile(r"입학|모집|전형|원서|신입생|합격|admission|application", re.I)
 YEAR = re.compile(r"20\d{2}")
 DATE = re.compile(r"(20\d{2})[.\-/]\s*(\d{1,2})[.\-/]\s*(\d{1,2})")
+_REQUEST_LOCK = threading.Lock()
+_LAST_REQUEST = {}
 
 
 class Collector:
@@ -28,32 +31,47 @@ class Collector:
         self.robot = RobotFileParser()
         base = urlparse(config["list_url"])
         robots_url = f"{base.scheme}://{base.netloc}/robots.txt"
-        response = self.session.get(robots_url, timeout=20)
+        response = self.session.get(robots_url, timeout=20, allow_redirects=False)
         response.raise_for_status()
+        if 300 <= response.status_code < 400:
+            raise ValueError("robots.txt redirect requires manual review")
         self.robot.parse(response.text.splitlines())
         if not self.robot.can_fetch(self.agent, config["list_url"]):
             raise PermissionError(f"robots.txt disallows {config['list_url']}")
 
     def get(self, url):
-        parsed = urlparse(url)
-        if parsed.scheme != "https" or parsed.netloc != self.config["domain"]:
-            raise ValueError(f"URL outside allowed domain: {url}")
-        if not self.robot.can_fetch(self.agent, url):
-            raise PermissionError(f"robots.txt disallows {url}")
         for attempt in range(4):
-            wait = self.delay - (time.monotonic() - self.last_request)
-            if wait > 0:
-                time.sleep(wait)
-            self.last_request = time.monotonic()
-            response = self.session.get(url, timeout=25, allow_redirects=True)
-            if response.status_code in (429, 500, 502, 503, 504):
-                time.sleep(min(20, 2 ** attempt * 2))
-                continue
-            response.raise_for_status()
-            if urlparse(response.url).netloc != self.config["domain"]:
-                raise ValueError(f"redirect outside allowed domain: {response.url}")
-            response.encoding = "utf-8"
-            return BeautifulSoup(response.text, "html.parser")
+            current = url
+            try:
+                for _ in range(4):
+                    parsed = urlparse(current)
+                    if parsed.scheme != "https" or parsed.netloc != self.config["domain"]:
+                        raise ValueError(f"URL outside allowed domain: {current}")
+                    if not self.robot.can_fetch(self.agent, current):
+                        raise PermissionError(f"robots.txt disallows {current}")
+                    with _REQUEST_LOCK:
+                        wait = self.delay - (time.monotonic() - _LAST_REQUEST.get(parsed.netloc, 0))
+                        if wait > 0:
+                            time.sleep(wait)
+                        self.last_request = time.monotonic()
+                        _LAST_REQUEST[parsed.netloc] = self.last_request
+                    response = self.session.get(current, timeout=25, allow_redirects=False)
+                    if response.status_code in (301, 302, 303, 307, 308):
+                        location = response.headers.get("Location")
+                        if not location:
+                            raise ValueError("redirect missing Location")
+                        current = urljoin(current, location)
+                        continue
+                    if response.status_code in (429, 500, 502, 503, 504):
+                        break
+                    response.raise_for_status()
+                    response.encoding = "utf-8"
+                    return BeautifulSoup(response.text, "html.parser")
+                else:
+                    raise ValueError("too many redirects")
+            except (requests.ConnectionError, requests.Timeout):
+                pass
+            time.sleep(min(20, 2 ** attempt * 2))
         raise RuntimeError(f"retries exhausted: {url}")
 
     def list_url(self, source, page):
@@ -103,7 +121,9 @@ class Collector:
             return None
         if len(content) < 80 or not title or not TITLE_WORDS.search(title):
             return None
-        date_match = DATE.search(soup.get_text(" ", strip=True)[:3000])
+        date_node = soup.select_one(".bn-view-common01 .b-date-box") if source == "unist" else None
+        date_text = date_node.get_text(" ", strip=True) if date_node else soup.get_text(" ", strip=True)[:3000]
+        date_match = DATE.search(date_text)
         published = None
         if date_match:
             try:

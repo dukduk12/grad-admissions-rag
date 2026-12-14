@@ -7,9 +7,17 @@ from typing import Any, TypedDict
 from langgraph.graph import END, START, StateGraph
 
 from ..domain.models import Evidence, KnowledgePort, ModelPort
+from ..domain.language import is_english
 
 
 URL = re.compile(r"https://[^\s<>\]\)]+")
+REFRESH = re.compile(r"갱신|재수집|수집해|새로고침|다시\s*읽|다시\s*가져|refresh|re-crawl|update", re.I)
+LISTING = re.compile(r"최신.*(?:공지|모집)|최근.*(?:공지|모집)|latest.*(?:notice|admission)|recent.*(?:notice|admission)", re.I)
+DETAIL = re.compile(r"언제|기간|자격|서류|마감|비용|\b(?:deadline|eligibility|documents?|fees?|how)\b|어떻게", re.I)
+
+
+def brief_listing(question: str) -> bool:
+    return bool(LISTING.search(question) and not DETAIL.search(question))
 
 
 class WebState(TypedDict, total=False):
@@ -41,17 +49,17 @@ class OfficialWebAgent:
         self.graph = graph.compile()
 
     def _decide(self, state):
-        mode = "refresh" if URL.search(state["question"]) else "discover"
+        mode = "refresh" if REFRESH.search(state["question"]) and URL.search(state["question"]) else "discover"
         return {"mode": mode, "steps": []}
 
     def _discover(self, state):
         started = time.monotonic()
         reason = "Read current notices from the configured official site; do not modify the vector index"
         try:
-            evidence = self.knowledge.live_search(state["question"], limit=2)
+            evidence = self.knowledge.live_search(state["question"], limit=1 if brief_listing(state["question"]) else 2)
             result = {"hits": len(evidence), "sources": [item.url for item in evidence]}
         except Exception as exc:
-            evidence, result = [], {"error": str(exc)}
+            evidence, result = [], {"error": str(exc) if isinstance(exc, (ValueError, PermissionError)) else type(exc).__name__}
         duration_ms = int((time.monotonic() - started) * 1000)
         self.knowledge.log_step(state["session_id"], "search_official_web", reason, duration_ms, result)
         return {"evidence": evidence, "action": result, "steps": [{"tool": "search_official_web", "reason": reason,
@@ -66,7 +74,7 @@ class OfficialWebAgent:
             direct = self.knowledge.by_url(url)
             evidence = [direct] if direct else []
         except Exception as exc:
-            result, evidence = {"error": str(exc)}, []
+            result, evidence = {"error": str(exc) if isinstance(exc, (ValueError, PermissionError)) else type(exc).__name__}, []
         duration_ms = int((time.monotonic() - started) * 1000)
         self.knowledge.log_step(state["session_id"], "refresh_official_page", reason, duration_ms, result)
         return {"evidence": evidence, "action": result, "steps": [{"tool": "refresh_official_page", "reason": reason,
@@ -74,7 +82,7 @@ class OfficialWebAgent:
 
     def _respond(self, state):
         question = state["question"]
-        english = not re.search(r"[가-힣]", question)
+        english = is_english(question)
         action = state.get("action", {})
         evidence = state.get("evidence", [])
         if "error" in action:
@@ -86,12 +94,16 @@ class OfficialWebAgent:
             return {"answer": answer, "usage": {}}
         started = time.monotonic()
         try:
-            answer, usage = self.model.answer(question, state.get("history", []), evidence)
+            if state["mode"] == "discover" and brief_listing(question):
+                answer, usage = self.model.answer_notice_list(question, evidence)
+            else:
+                answer, usage = self.model.answer(question, state.get("history", []), evidence)
             if not answer:
                 raise ValueError("empty model answer")
             citations = [int(number) for number in re.findall(r"\[(\d+)\]", answer)]
             if not citations or any(number < 1 or number > len(evidence) for number in citations):
-                answer = re.sub(r"\[\d+\]", "", answer).strip() + " [1]"
+                answer = ("모델 답변의 공식 근거 인용을 확인하지 못했습니다. 아래 출처 원문을 확인해 주세요."
+                          if not english else "I could not verify the model's source citation. Please check the official sources below.")
         except Exception as exc:
             answer = ("공식 공지를 찾았지만 로컬 모델 답변을 생성하지 못했습니다. 아래 원문을 확인해 주세요."
                       if not english else "I found official notices, but the local model could not generate an answer. Please check the sources below.")

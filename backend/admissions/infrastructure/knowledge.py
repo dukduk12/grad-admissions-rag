@@ -5,7 +5,7 @@ import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urljoin, urlparse
 
 import numpy as np
 import requests
@@ -69,6 +69,12 @@ class PgKnowledge:
         collector = Collector(config)
         listing = collector.get(collector.list_url(source, 1))
         links = collector.detail_links(source, listing)
+        title_by_id = {}
+        for anchor in listing.select("a[href]"):
+            candidate = urljoin(config["list_url"], anchor["href"])
+            candidate_id = parse_qs(urlparse(candidate).query).get({"snu": "bbsidx", "korea": "no", "unist": "articleNo"}[source])
+            if candidate_id:
+                title_by_id[candidate_id[0]] = anchor.get_text(" ", strip=True)
         def notice_id(url):
             query_params = parse_qs(urlparse(url).query)
             key = {"snu": "bbsidx", "korea": "no", "unist": "articleNo"}[source]
@@ -80,6 +86,10 @@ class PgKnowledge:
         requested_year = re.search(r"20\d{2}", query)
         found = []
         for url in links[:8]:
+            title = title_by_id.get(str(notice_id(url)), "")
+            if title and (re.search(r"U-WURF|OPEN-LAB|토크\s*콘서트", title, re.I)
+                          or not re.search(r"입학|모집|전형|원서|신입생|admission|application", title, re.I)):
+                continue
             try:
                 doc = collector.extract(source, url, collector.get(url))
             except (requests.RequestException, RuntimeError, ValueError):
@@ -139,6 +149,8 @@ class PgKnowledge:
         if doc is None:
             raise ValueError("The page has no usable admissions body")
         action = database.save_document(doc)
+        if action == "duplicate":
+            raise ValueError("The same notice content is already indexed under another official URL")
         with database.connection() as conn:
             document_id, = conn.execute("SELECT id FROM documents WHERE url=%s", (url,)).fetchone()
             rows = conn.execute("SELECT id,text_content FROM chunks WHERE document_id=%s AND embedding IS NULL ORDER BY id", (document_id,)).fetchall()
@@ -156,7 +168,7 @@ class PgKnowledge:
         data = database.stats()
         data["embedding_model"] = EMBEDDING_MODEL
         data["generation_model"] = os.getenv("QWEN_MODEL", "qwen2.5:3b")
-        data["prompt_version"] = os.getenv("PROMPT_VERSION", "v1")
+        data["prompt_version"] = os.getenv("PROMPT_VERSION", "v2")
         try:
             models = requests.get(f"{self.ollama_url}/api/ps", timeout=5).json().get("models", [])
             matching = [m for m in models if m.get("name", "").startswith(data["generation_model"])]
