@@ -12,8 +12,8 @@
 
 ## 지금 구현된 범위
 
-- **백엔드:** FastAPI와 LangGraph `StateGraph`. `decide → execute → respond` 노드로 도구 선택·실행·답변을 분리했습니다. 명확한 질문은 규칙으로 곧바로 검색해 불필요한 Qwen 라우팅 호출을 줄이고, 모호한 질문은 Qwen 도구 호출로 분기합니다.
-- **도구:** `search_kb`(벡터 검색), `refresh_official_page`(허용된 공식 공지 1건 재수집), `get_system_status`(읽기 전용 상태). 도구 이유·검색 점수·토큰·지연을 DB와 UI에 기록합니다.
+- **백엔드:** FastAPI와 LangGraph Supervisor. 저장 자료 질문은 RAG 에이전트, 최신 공지 확인과 명시적 URL 갱신은 공식 웹 에이전트에 위임합니다. 각 에이전트도 LangGraph 그래프입니다. 명확한 질문은 규칙으로 곧바로 검색해 불필요한 Qwen 라우팅 호출을 줄이고, 모호한 질문은 Qwen 도구 호출로 분기합니다.
+- **도구:** `search_kb`(벡터 검색), `search_official_web`(공식 사이트 최근 공지 실시간 조회), `refresh_official_page`(허용된 공지 재수집·임베딩), `get_system_status`(읽기 전용 상태). 도구 이유·검색 점수·토큰·지연을 DB와 UI에 기록합니다. 실시간 조회는 DB를 수정하지 않습니다.
 - **프론트:** Streamlit은 FastAPI만 호출합니다. 대화, 출처 링크, PDF 쪽수, 도구 단계와 토큰 수를 표시합니다. 크롤러와 DB 접근 코드는 프론트에 없습니다.
 - **수집:** 현재 로컬 볼륨 검증 기준으로 세 도메인의 HTML 공지 79건과 공식 모집요강 PDF 3건을 색인했습니다. 청크 286개가 모두 로컬 임베딩돼 있습니다. UNIST HTML 공지 1건은 면접에서 신규 수집을 시연할 수 있도록 미색인 상태로 남겼습니다. 새로 복제한 저장소에서는 아래 수집 명령을 실행해야 이 데이터가 생성됩니다.
 - **모니터링:** `/metrics` → Prometheus → Grafana. Qwen 입력·출력 토큰, 호출 시간, 도구 선택·지연, 크롤링 결과, 문서·청크 수, 백엔드 컨테이너 CPU·메모리를 표시합니다. 현재 Ollama에서 측정된 GPU 할당은 0이며 GPU 사용률을 추정해 표시하지 않습니다.
@@ -56,8 +56,11 @@ docker compose --profile tools run --rm pdf_ingest ingest
 ```mermaid
 flowchart LR
   UI[Streamlit frontend] --> API[FastAPI interface]
-  API --> GRAPH[LangGraph application]
-  GRAPH --> PORTS[Domain ports]
+  API --> SUP[LangGraph Supervisor]
+  SUP --> RAG[LangGraph RAG agent]
+  SUP --> WEB[LangGraph official web agent]
+  RAG --> PORTS[Domain ports]
+  WEB --> PORTS
   PORTS --> DB[PostgreSQL + pgvector]
   PORTS --> LLM[Local Ollama Qwen / BGE-M3]
   PORTS --> CRAWL[HTML + curated PDF ingestion]
@@ -77,7 +80,9 @@ flowchart LR
 
 ## URL 갱신과 PDF
 
-`refresh_official_page`는 웹 전체를 실시간 검색하지 않습니다. 사용자가 갱신을 명시하고 **이미 색인됐거나 `backend/config/sources.yaml`에 시연용으로 허용된 공식 공지 URL**을 제공하면, 그 페이지 한 건을 `robots.txt`·도메인·경로 검사와 요청 간격을 거쳐 다시 읽습니다. 변경된 청크만 다시 임베딩합니다. 같은 턴의 근거 목록에는 갱신한 URL을 첫 번째로 넣습니다. 일반 질문은 저장된 지식베이스를 검색합니다. 자동 갱신 일정은 없습니다.
+“UNIST 최신 대학원 공지는?”처럼 최신성을 명시하면 `search_official_web`이 해당 학교의 공식 공지 목록 첫 페이지와 최근 상세 공지를 요청 당시 읽습니다. 출처는 `live_html`로 표시되고 이 읽기 전용 조회는 DB에 넣거나 임베딩하지 않습니다. 학교명을 넣어야 하며 세 승인 도메인만 조회합니다. 이는 범용 웹 검색이나 Tavily 연동이 아닙니다.
+
+`refresh_official_page`는 사용자가 갱신을 명시하고 **이미 색인됐거나 `backend/config/sources.yaml`에 시연용으로 허용된 공식 공지 URL**을 제공하면, 그 페이지 한 건을 `robots.txt`·도메인·경로 검사와 요청 간격을 거쳐 다시 읽습니다. 변경된 청크만 다시 임베딩합니다. 같은 턴의 근거 목록에는 갱신한 URL을 넣습니다. 일반 질문은 저장된 지식베이스를 검색합니다. 자동 갱신 일정은 없습니다.
 
 PDF는 HTML 크롤러와 별도 파이프라인입니다. `backend/config/pdf_manifest.yaml`에 승인된 **서울대 2027 전기, UNIST 2027 전기 1차·2차** PDF만 적었습니다. 20MB·60쪽 상한, HTTPS/도메인/robots 검사, 본문 텍스트 품질 검사를 거친 뒤 쪽수와 전형 구분을 붙여 색인합니다. 스캔 PDF처럼 텍스트가 부족한 문서는 거절하고 OCR 검토 대상으로 남깁니다. 고려대 첨부 경로 `/ft_board/`는 robots 제한 때문에 PDF 대상으로 넣지 않았습니다.
 
@@ -104,14 +109,16 @@ docker compose --profile tools run --rm crawler stats
 이 URL을 새로고침해줘: https://adm-g.unist.ac.kr/admg/community/notice.do?mode=view&articleNo=308605
 ```
 
-채팅의 **내부 동작**에서 `refresh_official_page` 결과가 `inserted`, `embedded_chunks`가 1 이상인지 봅니다. 같은 답변의 근거에 새 URL이 표시됩니다. 이어서 터미널에서 DB에 들어간 문서와 임베딩을 확인합니다.
+채팅의 **내부 동작**에서 `supervisor_route → refresh_official_page → qwen_answer`와 `refresh_official_page` 결과가 `inserted`, `embedded_chunks`가 1 이상인지 봅니다. 같은 답변의 근거에 새 URL이 표시됩니다. 이어서 터미널에서 DB에 들어간 문서와 임베딩을 확인합니다.
 
 ```powershell
 docker compose exec -T db psql -U admissions -d admissions -c "SELECT d.title, count(c.id) AS chunks, count(c.embedding) AS embedded FROM documents d LEFT JOIN chunks c ON c.document_id=d.id WHERE d.url='$demoUrl' GROUP BY d.title;"
 docker compose --profile tools run --rm crawler search 'UNIST 2027 전기 1차 수강신청 미완료 등록금 미납 등록후포기 자동' --limit 10
 ```
 
-`chunks = embedded`이고 검색 결과에 위 URL이 있으면 pgvector 적재와 검색까지 확인한 것입니다. Streamlit에 **“UNIST 2027학년도 전기 1차 등록후포기 안내에서 수강신청 미완료나 등록금 미납이면 자동으로 등록포기 처리되나요?”**라고 묻습니다. 답변의 공식 출처 링크와 `route → search_kb → qwen_answer` 단계, 입력·출력 토큰을 보여 줍니다. 원문은 자동 처리되지 않는다고 안내합니다. 원문에 학년도 표기가 엇갈리는 부분이 있으므로 이 시연에서는 날짜를 묻지 않습니다.
+`chunks = embedded`이고 검색 결과에 위 URL이 있으면 pgvector 적재와 검색까지 확인한 것입니다. Streamlit에 **“UNIST 2027학년도 전기 1차 등록후포기 안내에서 수강신청 미완료나 등록금 미납이면 자동으로 등록포기 처리되나요?”**라고 묻습니다. 답변의 공식 출처 링크와 `supervisor_route → route → search_kb → qwen_answer` 단계, 입력·출력 토큰을 보여 줍니다. 원문은 자동 처리되지 않는다고 안내합니다. 원문에 학년도 표기가 엇갈리는 부분이 있으므로 이 시연에서는 날짜를 묻지 않습니다.
+
+두 번째 에이전트는 **“UNIST 최신 대학원 모집 공지는?”**으로 보여 줄 수 있습니다. 내부 단계 `supervisor_route → search_official_web → qwen_answer`와 `live_html` 출처를 확인합니다. 이 조회는 시연용 신규 수집 URL을 DB에 넣지 않습니다.
 
 마지막으로 `http://localhost:3000/d/admissions-local/graduate-admissions-agent`를 엽니다. `Indexed documents by source`, `Embedded / total chunks`, `Crawl events`, `Tool calls`, `Ollama tokens per minute` 패널을 차례로 보여 줍니다. Prometheus는 5초마다 수집합니다. 로그인은 `admin` / `.env`의 `GRAFANA_ADMIN_PASSWORD`이며 `.env`가 없으면 `local_dev_only`입니다. 이미 이 URL을 수집했다면 재실행 결과는 `unchanged`가 되므로 `inserted` 시연은 한 번만 가능합니다.
 

@@ -3,6 +3,7 @@
 import json
 import os
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -56,6 +57,47 @@ class PgKnowledge:
 
             evidence.sort(key=eligibility_score, reverse=True)
         return evidence[:limit]
+
+    def live_search(self, query, limit=2):
+        """Read recent notices from one approved official listing without changing the index."""
+        source = ("snu" if re.search(r"서울대|서울대학교|\bSNU\b|Seoul National", query, re.I) else
+                  "korea" if re.search(r"고려대|고려대학교|Korea University", query, re.I) else
+                  "unist" if re.search(r"UNIST|울산과학기술원", query, re.I) else None)
+        if source is None:
+            raise ValueError("학교명을 포함해 주세요: 서울대, 고려대, UNIST")
+        config = self.sources[source]
+        collector = Collector(config)
+        listing = collector.get(collector.list_url(source, 1))
+        links = collector.detail_links(source, listing)
+        def notice_id(url):
+            query_params = parse_qs(urlparse(url).query)
+            key = {"snu": "bbsidx", "korea": "no", "unist": "articleNo"}[source]
+            try:
+                return int(query_params[key][0])
+            except (KeyError, ValueError):
+                return -1
+        links.sort(key=notice_id, reverse=True)
+        requested_year = re.search(r"20\d{2}", query)
+        found = []
+        for url in links[:8]:
+            try:
+                doc = collector.extract(source, url, collector.get(url))
+            except (requests.RequestException, RuntimeError, ValueError):
+                continue
+            if not doc or re.search(r"^\[프로그램\]", doc["title"]):
+                continue
+            if not re.search(r"입학|모집|전형|원서|신입생|admission|application", doc["title"], re.I):
+                continue
+            if requested_year and doc["academic_year"] != int(requested_year.group()):
+                continue
+            found.append(Evidence(source=source, title=doc["title"], url=url,
+                                  snippet=doc["text_content"][:3000], score=1.0,
+                                  published_at=doc["published_at"].isoformat() if doc["published_at"] else None,
+                                  academic_year=doc["academic_year"],
+                                  collected_at=datetime.now(timezone.utc).isoformat(), source_type="live_html"))
+            if len(found) >= limit:
+                break
+        return found
 
     def _source_for_url(self, url):
         parsed = urlparse(url)

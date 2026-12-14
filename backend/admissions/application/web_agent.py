@@ -1,0 +1,117 @@
+"""Official-web specialist: live read-only discovery or one approved page refresh."""
+
+import re
+import time
+from typing import Any, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+
+from ..domain.models import Evidence, KnowledgePort, ModelPort
+
+
+URL = re.compile(r"https://[^\s<>\]\)]+")
+
+
+class WebState(TypedDict, total=False):
+    question: str
+    session_id: str
+    history: list[dict[str, str]]
+    mode: str
+    evidence: list[Evidence]
+    action: dict[str, Any]
+    answer: str
+    steps: list[dict[str, Any]]
+    usage: dict[str, int]
+
+
+class OfficialWebAgent:
+    def __init__(self, knowledge: KnowledgePort, model: ModelPort):
+        self.knowledge = knowledge
+        self.model = model
+        graph = StateGraph(WebState)
+        graph.add_node("decide", self._decide)
+        graph.add_node("discover", self._discover)
+        graph.add_node("refresh", self._refresh)
+        graph.add_node("respond", self._respond)
+        graph.add_edge(START, "decide")
+        graph.add_conditional_edges("decide", lambda state: "refresh" if state["mode"] == "refresh" else "discover")
+        graph.add_edge("discover", "respond")
+        graph.add_edge("refresh", "respond")
+        graph.add_edge("respond", END)
+        self.graph = graph.compile()
+
+    def _decide(self, state):
+        mode = "refresh" if URL.search(state["question"]) else "discover"
+        return {"mode": mode, "steps": []}
+
+    def _discover(self, state):
+        started = time.monotonic()
+        reason = "Read current notices from the configured official site; do not modify the vector index"
+        try:
+            evidence = self.knowledge.live_search(state["question"], limit=2)
+            result = {"hits": len(evidence), "sources": [item.url for item in evidence]}
+        except Exception as exc:
+            evidence, result = [], {"error": str(exc)}
+        duration_ms = int((time.monotonic() - started) * 1000)
+        self.knowledge.log_step(state["session_id"], "search_official_web", reason, duration_ms, result)
+        return {"evidence": evidence, "action": result, "steps": [{"tool": "search_official_web", "reason": reason,
+                                                                  "duration_ms": duration_ms, "result": result}]}
+
+    def _refresh(self, state):
+        started = time.monotonic()
+        reason = "Re-fetch and embed the explicitly requested approved official notice"
+        url = URL.search(state["question"]).group(0)
+        try:
+            result = self.knowledge.refresh(url)
+            direct = self.knowledge.by_url(url)
+            evidence = [direct] if direct else []
+        except Exception as exc:
+            result, evidence = {"error": str(exc)}, []
+        duration_ms = int((time.monotonic() - started) * 1000)
+        self.knowledge.log_step(state["session_id"], "refresh_official_page", reason, duration_ms, result)
+        return {"evidence": evidence, "action": result, "steps": [{"tool": "refresh_official_page", "reason": reason,
+                                                                  "duration_ms": duration_ms, "result": result}]}
+
+    def _respond(self, state):
+        question = state["question"]
+        english = not re.search(r"[가-힣]", question)
+        action = state.get("action", {})
+        evidence = state.get("evidence", [])
+        if "error" in action:
+            answer = f"공식 공지 확인에 실패했습니다: {action['error']}" if not english else f"The official notice check failed: {action['error']}"
+            return {"answer": answer, "usage": {}}
+        if not evidence:
+            answer = ("공식 사이트에서 답변에 사용할 공지를 찾지 못했습니다. 학교명을 포함해 다시 질문해 주세요."
+                      if not english else "I could not find a usable official notice. Please include the university name.")
+            return {"answer": answer, "usage": {}}
+        started = time.monotonic()
+        try:
+            answer, usage = self.model.answer(question, state.get("history", []), evidence)
+            if not answer:
+                raise ValueError("empty model answer")
+            citations = [int(number) for number in re.findall(r"\[(\d+)\]", answer)]
+            if not citations or any(number < 1 or number > len(evidence) for number in citations):
+                answer = re.sub(r"\[\d+\]", "", answer).strip() + " [1]"
+        except Exception as exc:
+            answer = ("공식 공지를 찾았지만 로컬 모델 답변을 생성하지 못했습니다. 아래 원문을 확인해 주세요."
+                      if not english else "I found official notices, but the local model could not generate an answer. Please check the sources below.")
+            usage = {"error": type(exc).__name__}
+        if state["mode"] == "refresh" and "action" in action:
+            if action["action"] == "unchanged":
+                prefix = ("공식 공지를 다시 확인했습니다. 변경이 없어 기존 벡터를 유지했습니다."
+                          if not english else "I checked the official notice again. It has not changed, so the existing vectors remain valid.")
+            else:
+                prefix = (f"공식 공지 {action['action']}: 청크 {action['embedded_chunks']}개를 임베딩했습니다."
+                          if not english else f"Official notice {action['action']}: embedded {action['embedded_chunks']} chunks.")
+            answer = prefix + "\n\n" + answer
+        duration_ms = int((time.monotonic() - started) * 1000)
+        result = {"model": self.model.model_name, "prompt_version": getattr(self.model, "prompt_version", "unknown"), "usage": usage}
+        self.knowledge.log_step(state["session_id"], "qwen_answer", "Answer from live official evidence", duration_ms, result)
+        steps = [*state.get("steps", []), {"tool": "qwen_answer", "reason": "Answer from live official evidence",
+                                            "duration_ms": duration_ms, "result": result}]
+        return {"answer": answer, "steps": steps, "usage": usage}
+
+    def run(self, question: str, session_id: str, history: list[dict[str, str]] | None = None):
+        state = self.graph.invoke({"question": question, "session_id": session_id, "history": history or [], "steps": []})
+        return {"answer": state["answer"], "sources": [item.json() for item in state.get("evidence", [])],
+                "steps": state.get("steps", []), "usage": state.get("usage", {})}

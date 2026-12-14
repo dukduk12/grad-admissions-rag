@@ -8,6 +8,8 @@ from pydantic import BaseModel, Field
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from ..application.agent import AdmissionsAgent
+from ..application.supervisor import SupervisorAgent
+from ..application.web_agent import OfficialWebAgent
 from ..infrastructure.knowledge import PgKnowledge
 from ..infrastructure.ollama import OllamaModel
 from ..infrastructure import telemetry
@@ -27,7 +29,8 @@ class ChatRequest(BaseModel):
 @lru_cache
 def services():
     knowledge = PgKnowledge()
-    return knowledge, AdmissionsAgent(knowledge, OllamaModel())
+    model = OllamaModel()
+    return knowledge, SupervisorAgent(AdmissionsAgent(knowledge, model), OfficialWebAgent(knowledge, model), knowledge)
 
 
 app = FastAPI(title="Graduate Admissions Agent", version="0.2.0")
