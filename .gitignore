@@ -5,6 +5,7 @@ __pycache__/
 *.pyc
 data/
 *.log
+evaluation/results/*.jsonl
 AGENTS.md
 skills/
 docs/

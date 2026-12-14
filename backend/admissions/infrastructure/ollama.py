@@ -21,7 +21,7 @@ class OllamaModel:
     def __init__(self):
         self.base = os.getenv("OLLAMA_URL", "http://ollama:11434").rstrip("/")
         self.model_name = os.getenv("QWEN_MODEL", "qwen2.5:3b")
-        self.prompt_version = os.getenv("PROMPT_VERSION", "v2")
+        self.prompt_version = os.getenv("PROMPT_VERSION", "v3")
         if not re.fullmatch(r"v[1-9]\d*", self.prompt_version):
             raise ValueError("PROMPT_VERSION must be a version such as v1")
         prompt_dir = Path(__file__).resolve().parents[2] / "config" / "prompts" / self.prompt_version

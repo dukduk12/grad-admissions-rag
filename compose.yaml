@@ -30,7 +30,7 @@ services:
       DATABASE_URL: postgresql://admissions:${POSTGRES_PASSWORD:-admissions_dev_only}@db:5432/admissions
       OLLAMA_URL: http://ollama:11434
       QWEN_MODEL: ${QWEN_MODEL:-qwen2.5:3b}
-      PROMPT_VERSION: ${PROMPT_VERSION:-v2}
+      PROMPT_VERSION: ${PROMPT_VERSION:-v3}
       CRAWLER_USER_AGENT: ${CRAWLER_USER_AGENT:-GraduateAdmissionsResearchBot/0.1}
       CRAWL_DELAY_SECONDS: ${CRAWL_DELAY_SECONDS:-2.5}
     depends_on:
@@ -102,6 +102,9 @@ services:
       BACKEND_URL: http://backend:8000
       OLLAMA_URL: http://ollama:11434
       QWEN_MODEL: ${QWEN_MODEL:-qwen2.5:3b}
+      JUDGE_MODEL: ${JUDGE_MODEL:-qwen2.5:3b}
+    volumes:
+      - ./evaluation/results:/app/evaluation/results
     depends_on:
       backend:
         condition: service_healthy

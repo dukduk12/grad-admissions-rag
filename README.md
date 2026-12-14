@@ -36,7 +36,7 @@
 | --- | --- | --- |
 | 한국어·영어 | 질문 언어 판별, 다국어 임베딩, Qwen 답변 언어 지시, 입시 용어 번역, 한영 평가 사례 | 질문이 두 언어를 섞으면 판별 휴리스틱이 틀릴 수 있음 |
 | 프롬프트 주입·보안 | 수집 본문을 비신뢰 구획으로 전달하고 종료 태그를 무력화합니다. 공식 도메인·경로와 리다이렉트 목적지를 검사하고, 클라이언트가 보낸 과거 `assistant` 메시지는 무시합니다. 답변·본문은 Streamlit에서 일반 텍스트로 렌더링하고 유효하지 않은 인용에는 출처 번호를 강제로 붙이지 않습니다. 악성 문구·가짜 시스템 태그·외부 링크 유도 3개를 로컬 Qwen에 직접 넣은 점검에서 해당 지시를 따르지 않았습니다. | 세 사례만 확인했으므로 모든 프롬프트 주입을 막는다는 보장은 없음. 로컬 시연용으로 인증이 없음 |
-| RAGAS | 기본 명령에서 로컬 Qwen `Faithfulness`와 LLM 없는 ID 기반 검색 정밀도를 함께 계산 | 현재 2개 한영 사례뿐이며 로컬 judge 점수는 불안정. 최근 한국어 사례의 답변 사실 검사는 실패 |
+| RAGAS·회귀 평가 | [평가셋](evaluation/cases.json) 22문항과 [평가 방법](evaluation/README.md). Recall@3·MRR@3·사실 체크·보안 위협 성공률·p50/p95 지연을 기록하고 로컬 Qwen의 Faithfulness·일부 FactualCorrectness를 계산 | 로컬 3B judge 점수는 불안정해 판정 사례 수와 원시 결과를 함께 확인해야 함 |
 | 모니터링 | Streamlit 단계·토큰, PostgreSQL 이벤트, Prometheus·Grafana의 토큰·도구·수집·CPU·메모리 지표 | Ollama CPU 사용량은 별도 패널이 아니며 CPU 실행 시 GPU 사용률은 제공하지 않음 |
 | PDF·Supervisor | 학교별 승인 PDF 파이프라인과 두 전문 에이전트·Supervisor를 구현 | 최신 웹 조회는 세 승인 사이트의 공지 첫 페이지만 확인 |
 
@@ -46,9 +46,9 @@
 
 ## Qwen 프롬프트 버전
 
-에이전트의 도구 선택·답변·지원 자격 형식·학위 번역 보조 문구와 Qwen 도구 설명은 [`backend/config/prompts/v2/`](backend/config/prompts/v2/)에 분리되어 Git으로 관리합니다. `v2`는 최신 공지 목록용 짧은 답변 프롬프트를 추가한 버전이고 `v1`은 보존했습니다. 기본값은 `.env.example`의 `PROMPT_VERSION=v2`입니다. 백엔드는 시작할 때 해당 버전을 읽고 누락·잘못된 버전이면 오류를 냅니다. 현재 버전은 Streamlit 사이드바와 답변의 `qwen_answer` 단계에 표시됩니다. 명확한 입시 질문은 성능을 위해 도구 선택용 Qwen 호출을 건너뛰지만 답변 프롬프트는 사용합니다.
+에이전트의 도구 선택·답변·지원 자격 형식·학위 번역 보조 문구와 Qwen 도구 설명은 [`backend/config/prompts/`](backend/config/prompts/)에 분리되어 Git으로 관리합니다. `v2`는 최신 공지 목록용 짧은 답변 프롬프트를 추가한 버전이고, `v3`는 근거 인용 규칙을 강화한 실험에서 더 많은 사실 체크를 통과해 기본값으로 선택했습니다. `v1`·`v2`는 보존했습니다. 기본값은 `.env.example`의 `PROMPT_VERSION=v3`입니다. 백엔드는 시작할 때 해당 버전을 읽고 누락·잘못된 버전이면 오류를 냅니다. 현재 버전은 Streamlit 사이드바와 답변의 `qwen_answer` 단계에 표시됩니다. 명확한 입시 질문은 성능을 위해 도구 선택용 Qwen 호출을 건너뛰지만 답변 프롬프트는 사용합니다.
 
-프롬프트를 바꿀 때는 `v2`를 덮어쓰지 말고 `v3` 폴더에 파일 전체를 복사해 편집하고, `.env`의 `PROMPT_VERSION=v3`로 바꾼 뒤 `docker compose up -d --force-recreate backend`를 실행합니다. 새 버전과 평가 결과를 함께 커밋하면 답변 변화를 추적할 수 있습니다. RAGAS judge의 내부 프롬프트는 이 폴더가 아니라 고정된 `ragas==0.3.9` 패키지가 관리합니다.
+프롬프트를 바꿀 때는 기존 버전을 덮어쓰지 말고 새 버전 폴더에 파일 전체를 복사해 편집하고, `.env`의 `PROMPT_VERSION`을 새 버전으로 바꾼 뒤 `docker compose up -d --force-recreate backend`를 실행합니다. 새 버전과 평가 결과를 함께 커밋하면 답변 변화를 추적할 수 있습니다. RAGAS judge의 내부 프롬프트는 이 폴더가 아니라 고정된 `ragas==0.3.9` 패키지가 관리합니다.
 
 ## 실행
 
@@ -160,11 +160,14 @@ HTML은 800자 청크·120자 겹침으로 분할합니다. PDF는 쪽 경계를
 ## RAGAS 평가
 
 ```powershell
-docker compose --profile tools run --rm evaluation
-docker compose --profile tools run --rm evaluation --retrieval-only
+docker compose --profile tools run --rm evaluation --retrieval-only --output evaluation/results/qwen3b-baseline.jsonl
+docker compose --profile tools run --rm evaluation --judge-limit 4 --output evaluation/results/qwen3b-judge.jsonl
+./scripts/compare-models.ps1
 ```
 
-기본 사례 2개는 UNIST 2027 전기 1차 모집요강 4쪽의 일반 자격을 한국어·영어로 묻습니다. 기본 명령에서 **LLM 기반 `Faithfulness`**는 답변의 주장과 검색 근거를 로컬 `qwen2.5:3b`가 판정하고, **LLM을 쓰지 않는 `IDBasedContextPrecision`**은 검색된 PDF 쪽 ID를 정답 ID와 비교합니다. 출력 키도 `faithfulness`와 `id_based_context_precision`으로 구분합니다. 별도로 석사·박사 학위 조건의 필수 단어도 검사합니다. 과거 실행에서 두 사례의 ID 기반 점수 1.0과 필수 사실 검사는 통과했지만 로컬 judge의 충실도 점수는 한국어 0.0, 영어 0.333으로 원문·답변 대조와 어긋났습니다. **2026-12-15 재실행에서는 한국어 사례의 검색 ID 점수는 1.0이었으나 Qwen 답변에 인용이 없어 서비스가 불확실성 문구로 대체했고 필수 사실 검사가 실패했습니다.** 따라서 평가 파이프라인은 실행되지만 현재 답변 품질은 안정적으로 통과하지 않습니다. 작은 Qwen judge의 점수는 **실험용**으로 취급합니다. CPU에서 기본 평가는 1분 이상 걸릴 수 있습니다. `--retrieval-only`는 LLM 판정을 생략하는 빠른 진단이며 RAGAS의 LLM 기반 평가를 완료했다는 증거가 아닙니다. 평가는 수집된 DB가 필요하고, 사례 2개는 일반적 품질을 보증하지 않습니다.
+평가셋은 **22문항**입니다: 사실 14개, 후속 질문 1개, 미지원 2개, 되묻기 1개, 무관 질문 1개, 주입·외부 URL 유도 3개. 정답 사실 그룹으로 Recall@3·MRR@3를 계산하고, 필수 사실·정규식·금지 문구·도구 호출로 답변 정확도와 공격 성공률을 판정합니다. RAGAS의 `IDBasedContextPrecision`·`IDBasedContextRecall`은 LLM이 필요 없는 문서 ID 비교 지표입니다. `Faithfulness`는 로컬 Qwen이 근거 충실도를 평가하고 `1 - Faithfulness`는 **판정 모델이 추정한 미근거 주장 비율**로 표시합니다. 참고 답변이 있는 사례에는 로컬 Qwen의 `FactualCorrectness`도 계산합니다. 이 값들은 실제 환각 사건의 확정 비율이 아니며 판정 사례 수와 오류를 함께 봐야 합니다. `--retrieval-only`는 챗봇 답변은 생성하지만 RAGAS의 LLM 판정만 건너뜁니다. CPU에서 22문항 전체 judge 실행은 오래 걸릴 수 있습니다. 측정 정의와 실행 옵션은 [evaluation/README.md](evaluation/README.md), 실측 결과와 한계는 [evaluation/RESULTS.md](evaluation/RESULTS.md)에 있습니다.
+
+현재 역할 프롬프트는 [`backend/config/prompts/v2/`](backend/config/prompts/v2/)의 시스템 메시지로 적용됩니다. 검색은 **pgvector 의미 검색**이며 일반 지원 자격 PDF에 한정한 코드 재정렬이 있습니다. 범용 reranker와 BM25/lexical search는 아직 없습니다. 먼저 현재 기준선의 영어 검색 실패와 응답 지연을 측정하고, 이후 같은 평가셋으로 검색 방식을 비교해야 합니다.
 
 명확한 입시 질문은 Qwen 도구 선택 단계를 건너뛰고 LangGraph에서 바로 검색합니다. PDF의 일반 지원 자격 질문은 해당 절과 쪽수를 우선해 불필요한 부록 문맥을 줄입니다. 로컬 CPU 환경에서 실제 UNIST PDF 답변 단계는 최적화 전 약 45초, 최적화 후 약 14초였습니다. 모델을 처음 불러오는 요청은 더 오래 걸릴 수 있습니다. Qwen을 1시간 유지하도록 설정해 반복 시연 중 재로딩을 줄였습니다.
 
