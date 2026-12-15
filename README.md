@@ -132,7 +132,7 @@ flowchart LR
 
 “UNIST 최신 대학원 공지는?”처럼 최신성을 명시하면 `search_official_web`이 해당 학교의 공식 공지 목록 첫 페이지와 최근 상세 공지를 요청 당시 읽습니다. 출처는 `live_html`로 표시되고 이 읽기 전용 조회는 DB에 넣거나 임베딩하지 않습니다. 학교명을 넣어야 하며 세 승인 도메인만 조회합니다. 이는 범용 웹 검색이나 Tavily 연동이 아닙니다.
 
-`refresh_official_page`는 사용자가 갱신을 명시하고 **이미 색인됐거나 `backend/config/sources.yaml`에 시연용으로 허용된 공식 공지 URL**을 제공하면, 그 페이지 한 건을 `robots.txt`·도메인·경로 검사와 요청 간격을 거쳐 다시 읽습니다. 변경된 청크만 다시 임베딩합니다. 같은 턴의 근거 목록에는 갱신한 URL을 넣습니다. 일반 질문은 저장된 지식베이스를 검색합니다. 자동 갱신 일정은 없습니다.
+`refresh_official_page`는 사용자가 갱신을 명시하고 **이미 색인됐거나 `backend/config/sources.yaml`에 시연용으로 허용된 공식 공지 URL**을 제공하면, 그 페이지 한 건을 `robots.txt`·도메인·경로 검사와 요청 간격을 거쳐 다시 읽습니다. 변경된 청크만 다시 임베딩합니다. 같은 턴의 근거 목록에는 갱신한 URL을 넣습니다. 일반 질문은 저장된 지식베이스를 검색합니다. 별도의 `scheduler`는 매월 1일 03:00 KST에 승인 사이트를 재수집합니다.
 
 PDF는 HTML 크롤러와 별도 파이프라인입니다. `backend/config/pdf_manifest.yaml`에 승인된 **서울대 2027 전기, UNIST 2027 전기 1차·2차** PDF만 적었습니다. 20MB·60쪽 상한, HTTPS/도메인/robots 검사, 본문 텍스트 품질 검사를 거친 뒤 쪽수와 전형 구분을 붙여 색인합니다. 스캔 PDF처럼 텍스트가 부족한 문서는 거절하고 OCR 검토 대상으로 남깁니다. 고려대 첨부 경로 `/ft_board/`는 robots 제한 때문에 PDF 대상으로 넣지 않았습니다.
 
@@ -147,7 +147,7 @@ docker compose --profile tools run --rm pdf_ingest ingest --round unist-2027-spr
 
 ```powershell
 $demoUrl = 'https://adm-g.unist.ac.kr/admg/community/notice.do?mode=view&articleNo=308605'
-docker compose up -d db ollama backend frontend prometheus grafana
+docker compose up -d db ollama reranker backend frontend scheduler prometheus grafana
 ./scripts/check.ps1
 docker compose exec -T db psql -U admissions -d admissions -tAc "SELECT count(*) FROM documents WHERE url='$demoUrl';"
 docker compose --profile tools run --rm crawler stats
