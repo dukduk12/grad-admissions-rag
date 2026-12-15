@@ -26,14 +26,22 @@ def render():
         with st.chat_message("assistant"):
             st.text(turn["answer"])
             if turn.get("worker"):
-                st.caption(f"담당 에이전트: {'공식 웹' if turn['worker'] == 'web' else '벡터 RAG'}")
+                st.caption(f"담당 에이전트: {'공식 웹' if turn['worker'] == 'web' else '하이브리드 RAG'}")
             if turn.get("sources"):
                 with st.expander(f"근거 {len(turn['sources'])}건"):
                     for i, source in enumerate(turn["sources"], 1):
                         link = source["url"] + (f"#page={source['page_number']}" if source.get("source_type") == "pdf" and source.get("page_number") else "")
-                        score_label = "실시간 공식 웹" if source.get("source_type") == "live_html" else f"유사도 {source['score']:.3f}"
+                        method = source.get("retrieval_method")
+                        score_label = ("실시간 공식 웹" if source.get("source_type") == "live_html" else
+                                       f"교차 인코더 {source['score']:.3f}" if method == "hybrid_cross_encoder" else
+                                       f"하이브리드 RRF {source['score']:.4f}" if method == "hybrid_rrf" else
+                                       f"유사도 {source['score']:.3f}")
                         st.link_button(f"[{i}] {source['title']}", link)
                         st.caption(score_label)
+                        if method and source.get("source_type") != "live_html":
+                            st.caption(f"벡터 {source.get('vector_score') or 0:.3f} · 키워드 {source.get('lexical_score') or 0:.3f} · RRF {source.get('rrf_score') or 0:.4f}")
+                            if source.get("ranking_bonus"):
+                                st.caption(f"일반 지원 자격 절 우선 +{source['ranking_bonus']:.2f}")
                         st.caption(f"게시 {source.get('published_at') or '미상'} · 수집 {source.get('collected_at') or '미상'} · {source.get('source_type', 'html').upper()}" + (f" p.{source['page_number']}" if source.get("page_number") else ""))
                         st.text(source["snippet"][:350])
             with st.expander("내부 동작 · 도구와 지연"):

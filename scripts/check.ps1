@@ -16,6 +16,14 @@ if ([int]$parts[3] -ne 1) { throw 'pgvector extension unavailable' }
 if ([int]$parts[4] -lt 3) { throw "only $($parts[4]) admission PDFs" }
 if ([int]$parts[2] -ne [int]$parts[5]) { throw 'some chunks lack embeddings' }
 
+$lexicalIndex = docker compose exec -T db psql -U admissions -d admissions -tAc "SELECT count(*) FROM pg_indexes WHERE indexname='chunks_lexical_idx';"
+if ($LASTEXITCODE -ne 0 -or [int]$lexicalIndex.Trim() -ne 1) { throw 'hybrid lexical GIN index missing; apply backend/sql/003_hybrid.sql' }
+
+$rerankerState = docker compose exec -T backend python -c "import requests; print(requests.get('http://reranker:8001/health', timeout=5).json()['state'])"
+if ($LASTEXITCODE -ne 0 -or $rerankerState.Trim() -ne 'ready') { throw 'local reranker is not ready' }
+$schedulerState = docker compose ps --status running --services scheduler
+if ($LASTEXITCODE -ne 0 -or $schedulerState.Trim() -ne 'scheduler') { throw 'monthly scheduler is not running' }
+
 $health = Invoke-RestMethod 'http://localhost:8000/health'
 if (-not $health.ok) { throw 'backend health check failed' }
 $dbView = Invoke-RestMethod 'http://localhost:8000/ops/database/overview'
@@ -34,4 +42,4 @@ $targets = Invoke-RestMethod 'http://localhost:9090/api/v1/targets'
 if (-not ($targets.data.activeTargets | Where-Object { $_.health -eq 'up' })) { throw 'Prometheus target is down' }
 $grafana = Invoke-RestMethod 'http://localhost:3000/api/health'
 if ($grafana.database -ne 'ok') { throw 'Grafana health check failed' }
-Write-Host "PASS: $($parts[0]) documents; $($parts[1]) sources; $($parts[4]) PDFs; $($parts[2]) embedded chunks; pgvector, API, Prometheus, Grafana healthy"
+Write-Host "PASS: $($parts[0]) documents; $($parts[1]) sources; $($parts[4]) PDFs; $($parts[2]) embedded chunks; pgvector, hybrid index, reranker, monthly scheduler, API, Prometheus, Grafana healthy"

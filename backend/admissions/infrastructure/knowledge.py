@@ -16,12 +16,15 @@ from ..domain.models import Evidence
 from . import database
 from .embedding import MODEL as EMBEDDING_MODEL, _vectors
 from .scraper import Collector
+from .retrieval import candidates
 from . import telemetry
 
 
 class PgKnowledge:
     def __init__(self):
         self.ollama_url = os.getenv("OLLAMA_URL", "http://ollama:11434").rstrip("/")
+        self.reranker_url = os.getenv("RERANKER_URL", "http://reranker:8001").rstrip("/")
+        self.reranker_enabled = os.getenv("RERANK_ENABLED", "true").lower() == "true"
         self.sources = yaml.safe_load(Path("backend/config/sources.yaml").read_text(encoding="utf-8"))["sources"]
 
     def search(self, query, limit=5):
@@ -31,19 +34,19 @@ class PgKnowledge:
         source = ("snu" if re.search(r"서울대|서울대학교|\bSNU\b|Seoul National", query, re.I) else
                   "korea" if re.search(r"고려대|고려대학교|Korea University", query, re.I) else
                   "unist" if re.search(r"UNIST|울산과학기술원", query, re.I) else None)
-        with database.connection() as conn:
-            register_vector(conn)
-            rows = conn.execute("""SELECT d.source,d.title,d.url,c.text_content,
-                    round((1-(c.embedding <=> %s))::numeric,4),
-                    d.published_at,d.academic_year,d.collected_at,
-                    d.source_type,d.parent_url,d.admission_round,c.page_number
-                FROM chunks c JOIN documents d ON d.id=c.document_id
-                WHERE c.embedding IS NOT NULL AND (%s::text IS NULL OR d.source=%s)
-                ORDER BY c.embedding <=> %s LIMIT %s""", (vector, source, source, vector, max(limit, 50) if general_eligibility else limit)).fetchall()
-        evidence = [Evidence(source=r[0], title=r[1], url=r[2], snippet=r[3], score=float(r[4]),
-                         published_at=r[5].isoformat() if r[5] else None, academic_year=r[6],
-                         collected_at=r[7].isoformat() if r[7] else None,
-                         source_type=r[8], parent_url=r[9], admission_round=r[10], page_number=r[11]) for r in rows]
+        year_match = re.search(r"20\d{2}", query)
+        year = int(year_match.group()) if year_match else None
+        rows = candidates(query, vector, source, year=year, count=50 if general_eligibility else 30)
+        evidence = [Evidence(source=r["source"], title=r["title"], url=r["url"],
+                         snippet=r["snippet"], score=round(r["rrf"], 6),
+                         published_at=r["published_at"].isoformat() if r["published_at"] else None,
+                         academic_year=r["academic_year"],
+                         collected_at=r["collected_at"].isoformat() if r["collected_at"] else None,
+                         source_type=r["source_type"], parent_url=r["parent_url"],
+                         admission_round=r["admission_round"], page_number=r["page_number"],
+                         retrieval_method="hybrid_rrf", vector_score=r["vector_score"],
+                         lexical_score=r["lexical_score"], rrf_score=r["rrf"])
+                    for r in rows]
         if requested_round:
             evidence = [item for item in evidence if item.source_type != "pdf" or item.admission_round == requested_round]
         if general_eligibility:
@@ -56,6 +59,24 @@ class PgKnowledge:
                 return score
 
             evidence.sort(key=eligibility_score, reverse=True)
+        evidence = evidence[:min(max(limit + 2, 12), 20)]
+        if self.reranker_enabled and evidence:
+            try:
+                response = requests.post(f"{self.reranker_url}/rerank",
+                    json={"query": query, "passages": [f"{item.title}\n{item.snippet[:1800]}" for item in evidence]}, timeout=90)
+                response.raise_for_status()
+                scores = response.json()["scores"]
+                if len(scores) != len(evidence):
+                    raise ValueError("reranker returned a different score count")
+                for item, score in zip(evidence, scores):
+                    item.rerank_score = float(score)
+                    item.score = round(float(score), 4)
+                    item.retrieval_method = "hybrid_cross_encoder"
+                    if general_eligibility:
+                        item.ranking_bonus = round(eligibility_score(item) - item.score, 2)
+                evidence.sort(key=lambda item: item.rerank_score + (item.ranking_bonus or 0), reverse=True)
+            except (requests.RequestException, KeyError, ValueError):
+                pass
         return evidence[:limit]
 
     def live_search(self, query, limit=2):
@@ -169,6 +190,12 @@ class PgKnowledge:
         data["embedding_model"] = EMBEDDING_MODEL
         data["generation_model"] = os.getenv("QWEN_MODEL", "qwen2.5:3b")
         data["prompt_version"] = os.getenv("PROMPT_VERSION", "v3")
+        data["retrieval"] = "pgvector + PostgreSQL FTS + RRF"
+        data["reranker_model"] = "BAAI/bge-reranker-v2-m3" if self.reranker_enabled else None
+        try:
+            data["reranker_status"] = requests.get(f"{self.reranker_url}/health", timeout=2).json().get("state", "unknown") if self.reranker_enabled else "disabled"
+        except requests.RequestException:
+            data["reranker_status"] = "unavailable"
         try:
             models = requests.get(f"{self.ollama_url}/api/ps", timeout=5).json().get("models", [])
             matching = [m for m in models if m.get("name", "").startswith(data["generation_model"])]

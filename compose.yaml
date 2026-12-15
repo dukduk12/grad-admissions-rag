@@ -9,6 +9,7 @@ services:
       - pgdata:/var/lib/postgresql/data
       - ./backend/sql/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
       - ./backend/sql/002_pdf.sql:/docker-entrypoint-initdb.d/002_pdf.sql:ro
+      - ./backend/sql/003_hybrid.sql:/docker-entrypoint-initdb.d/003_hybrid.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U admissions -d admissions"]
       interval: 5s
@@ -24,6 +25,22 @@ services:
       - "127.0.0.1:11434:11434"
     restart: unless-stopped
 
+  reranker:
+    build:
+      context: .
+      dockerfile: reranker/Dockerfile
+    environment:
+      RERANK_MODEL: BAAI/bge-reranker-v2-m3
+      HF_HOME: /models
+    volumes:
+      - reranker_models:/models
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=5)"]
+      interval: 15s
+      timeout: 6s
+      retries: 30
+    restart: unless-stopped
+
   backend:
     build: .
     environment:
@@ -33,10 +50,14 @@ services:
       PROMPT_VERSION: ${PROMPT_VERSION:-v3}
       CRAWLER_USER_AGENT: ${CRAWLER_USER_AGENT:-GraduateAdmissionsResearchBot/0.1}
       CRAWL_DELAY_SECONDS: ${CRAWL_DELAY_SECONDS:-2.5}
+      RERANKER_URL: http://reranker:8001
+      RERANK_ENABLED: ${RERANK_ENABLED:-true}
     depends_on:
       db:
         condition: service_healthy
       ollama:
+        condition: service_started
+      reranker:
         condition: service_started
     ports:
       - "127.0.0.1:8000:8000"
@@ -93,6 +114,24 @@ services:
     volumes:
       - ./backend/config:/app/backend/config:ro
 
+  scheduler:
+    build: .
+    entrypoint: ["python", "-m", "backend.admissions.interfaces.scheduler"]
+    environment:
+      DATABASE_URL: postgresql://admissions:${POSTGRES_PASSWORD:-admissions_dev_only}@db:5432/admissions
+      OLLAMA_URL: http://ollama:11434
+      CRAWLER_USER_AGENT: ${CRAWLER_USER_AGENT:-GraduateAdmissionsResearchBot/0.1}
+      CRAWL_DELAY_SECONDS: ${CRAWL_DELAY_SECONDS:-2.5}
+      TZ: Asia/Seoul
+    depends_on:
+      db:
+        condition: service_healthy
+      ollama:
+        condition: service_started
+    volumes:
+      - ./backend/config:/app/backend/config:ro
+    restart: unless-stopped
+
   evaluation:
     build:
       context: .
@@ -140,3 +179,4 @@ volumes:
   ollama_data:
   prometheus_data:
   grafana_data:
+  reranker_models:

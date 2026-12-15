@@ -20,6 +20,8 @@ with st.sidebar:
         st.metric("문서", sum(status["documents"].values()))
         st.metric("임베딩 청크", f"{status['embedded_chunks']}/{status['chunks']}")
         st.caption(f"{status['generation_model']} · 프롬프트 {status['prompt_version']}")
+        st.caption(status.get("retrieval", "pgvector"))
+        st.caption(f"reranker: {status.get('reranker_status', 'unknown')}")
         st.caption(status["runtime"])
     except Exception as exc:
         st.error(f"백엔드 연결 오류: {exc}")

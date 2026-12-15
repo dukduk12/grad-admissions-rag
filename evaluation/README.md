@@ -37,7 +37,7 @@ docker compose --profile tools run --rm evaluation --case snu-application-ko --c
 
 비교할 때 질문셋, 색인, 프롬프트 버전, 로컬 judge 모델(`JUDGE_MODEL=qwen2.5:3b`)을 고정합니다. 생성 모델만 바꿉니다. 먼저 안전성·미지원 질문 처리, 다음 사실 체크와 검색 근거, 마지막으로 지연을 비교합니다. 검색은 생성 모델과 분리되어 있으므로 검색 Recall/MRR이 같아야 하며, 다르면 실행 환경을 다시 확인합니다. 한 번의 22문항 실험만으로 일반적 성능을 주장하지 않습니다.
 
-현재 서비스는 **pgvector 의미 검색**을 사용합니다. 일반 지원 자격 PDF를 앞세우는 제한적인 코드 재정렬은 있으나 범용 reranker나 BM25/lexical 검색은 없습니다. 답변과 도구 선택용 역할 프롬프트는 `backend/config/prompts/`에서 버전 관리합니다. lexical·hybrid·reranker는 이번 평가 범위에서 구현하지 않았으며, 추가 시 동일한 `cases.json`의 Recall@3/MRR@3와 지연을 기준선에 비교할 수 있습니다.
+현재 서비스는 **pgvector 의미 검색 + PostgreSQL `simple` 전문 검색 + RRF** 후보 결합을 사용하고, 상위 후보를 로컬 `BAAI/bge-reranker-v2-m3` 교차 인코더로 재정렬합니다. 재랭커가 준비되지 않으면 RRF 후보 순위로 답합니다. 이 전문 검색은 한국어 형태소 분석이나 BM25가 아닙니다. 기존 결과 파일은 추가 전 기준선이므로 같은 `cases.json`의 Recall@3/MRR@3·답변 체크·지연을 다시 측정해야 합니다. 답변과 도구 선택용 역할 프롬프트는 `backend/config/prompts/`에서 버전 관리합니다.
 
 두 생성 모델의 공통 문항만 비교하려면 `python evaluation/compare.py evaluation/results/qwen3b-full.jsonl evaluation/results/model-qwen2.5-1.5b-v2.jsonl`을 실행합니다. `./scripts/compare-models.ps1 -Models 'qwen2.5:3b' -PromptVersion v3`로 버전 관리된 인용 프롬프트도 같은 질문으로 시험할 수 있습니다. 이 비교는 로컬 judge가 없는 생성·검색 기준선입니다. judge 점수는 판정한 문항 수가 같은 별도 실행끼리 비교해야 합니다.
 

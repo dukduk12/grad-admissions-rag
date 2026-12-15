@@ -9,6 +9,7 @@ from frontend.api_client import get, post
 def render():
     st.title("크롤링")
     st.caption("공식 사이트의 공개 공지만 수집합니다. 배치 수집은 시연용 미색인 공지를 건너뜁니다.")
+    st.info("월간 재수집 설정: 매월 1일 03:00 (Asia/Seoul). scheduler 컨테이너가 실행 중일 때 HTML 수집·임베딩과 승인 PDF 갱신을 수행합니다.")
     try:
         data = get("/ops/crawl")
     except requests.RequestException as exc:

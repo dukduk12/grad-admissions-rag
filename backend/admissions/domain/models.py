@@ -16,6 +16,12 @@ class Evidence:
     parent_url: str | None = None
     admission_round: str | None = None
     page_number: int | None = None
+    retrieval_method: str | None = None
+    vector_score: float | None = None
+    lexical_score: float | None = None
+    rrf_score: float | None = None
+    rerank_score: float | None = None
+    ranking_bonus: float | None = None
 
     def json(self) -> dict[str, Any]:
         return asdict(self)

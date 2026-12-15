@@ -13,9 +13,11 @@
 ## 지금 구현된 범위
 
 - **백엔드:** FastAPI와 LangGraph Supervisor. 저장 자료 질문은 RAG 에이전트, 최신 공지 확인과 명시적 URL 갱신은 공식 웹 에이전트에 위임합니다. 각 에이전트도 LangGraph 그래프입니다. 명확한 질문은 규칙으로 곧바로 검색해 불필요한 Qwen 라우팅 호출을 줄이고, 모호한 질문은 Qwen 도구 호출로 분기합니다.
-- **도구:** `search_kb`(벡터 검색), `search_official_web`(공식 사이트 최근 공지 실시간 조회), `refresh_official_page`(허용된 공지 재수집·임베딩), `get_system_status`(읽기 전용 상태). 도구 이유·검색 점수·토큰·지연을 DB와 UI에 기록합니다. 실시간 조회는 DB를 수정하지 않습니다.
+- **도구:** `search_kb`(pgvector·PostgreSQL 전문 검색을 합친 뒤 로컬 재랭킹), `search_official_web`(공식 사이트 최근 공지 실시간 조회), `refresh_official_page`(허용된 공지 재수집·임베딩), `get_system_status`(읽기 전용 상태). 도구 이유·검색 점수·토큰·지연을 DB와 UI에 기록합니다. 실시간 조회는 DB를 수정하지 않습니다.
 - **프론트:** Streamlit은 FastAPI만 호출합니다. 대화, 출처 링크, PDF 쪽수, 도구 단계와 토큰 수를 표시합니다. 크롤러와 DB 접근 코드는 프론트에 없습니다.
 - **수집:** 현재 로컬 볼륨 검증 기준으로 세 도메인의 HTML 공지 79건과 공식 모집요강 PDF 3건을 색인했습니다. 청크 286개가 모두 로컬 임베딩돼 있습니다. UNIST HTML 공지 1건은 면접에서 신규 수집을 시연할 수 있도록 미색인 상태로 남겼습니다. 새로 복제한 저장소에서는 아래 수집 명령을 실행해야 이 데이터가 생성됩니다.
+- **검색·재랭킹:** pgvector 코사인 검색과 PostgreSQL `simple` 전문 검색 후보를 RRF로 합칩니다. 상위 후보는 별도 CPU 컨테이너의 `BAAI/bge-reranker-v2-m3` 교차 인코더로 다시 정렬합니다. 재랭커가 준비되지 않으면 RRF 순위로 답합니다.
+- **월간 재수집:** Compose의 `scheduler`가 매월 1일 03:00 KST에 승인된 세 사이트의 HTML 수집·임베딩과 PDF 갱신을 실행합니다. 시작 직후 자동 실행하지 않으며 시연용 미색인 URL은 건너뜁니다.
 - **모니터링:** `/metrics` → Prometheus → Grafana. Qwen 입력·출력 토큰, 호출 시간, 도구 선택·지연, 크롤링 결과, 문서·청크 수, 백엔드 컨테이너 CPU·메모리를 표시합니다. 현재 Ollama에서 측정된 GPU 할당은 0이며 GPU 사용률을 추정해 표시하지 않습니다.
 - **평가:** `evaluation/`에서 실제 API 답변과 검색 출처를 RAGAS로 평가합니다. 기본 실행은 로컬 Qwen의 `Faithfulness` 판정과 정답 PDF 쪽의 ID 기반 검색 정밀도(`IDBasedContextPrecision`)를 함께 계산합니다. `--retrieval-only`는 빠른 검색 점검용입니다.
 
@@ -29,7 +31,7 @@
 | 3개 사이트·50건 이상 수집 | 서울대·고려대·UNIST 공식 도메인에서 HTML 79건, PDF 3건을 저장했습니다. 목록 링크·페이지네이션, 본문 정제, URL·본문 해시 중복 처리, 429/5xx·연결 오류 재시도, URL·제목·수집일을 갖췄습니다. `./scripts/check.ps1`로 실측합니다. | 구현·82건 확인 |
 | 공개 자료·정중한 수집 | `robots.txt`, HTTPS·도메인 허용 목록, User-Agent, 요청 간격, 리다이렉트 목적지 검사와 PDF 크기·쪽수 제한을 사용합니다. 로그인이 필요한 자료는 수집하지 않습니다. | 구현; 사이트 약관은 시연 전 재확인 필요 |
 | 단일 공지 재수집 시연 | 명시적 URL만 `refresh_official_page`로 재수집·증분 임베딩합니다. 아래 UNIST 미색인 URL은 시연용으로 보존했습니다. | 코드·모의 테스트 확인; 면접 현장 신규 수집은 남음 |
-| RAG·출처·증분 색인 | 800자 청크·120자 겹침, pgvector 코사인 검색, 공식 URL·PDF 쪽수 표시, 변경 문서의 청크만 갱신합니다. 근거가 없거나 인용이 유효하지 않으면 불확실성을 알립니다. 되묻기·미지원 질문·시스템 상태에는 입시 출처가 없습니다. | 구현; 검색 적합도 임계값은 아직 없음 |
+| RAG·출처·증분 색인 | 800자 청크·120자 겹침, pgvector·PostgreSQL 전문 검색·RRF·로컬 교차 인코더, 공식 URL·PDF 쪽수 표시, 변경 문서의 청크만 갱신합니다. 근거가 없거나 인용이 유효하지 않으면 불확실성을 알립니다. 되묻기·미지원 질문·시스템 상태에는 입시 출처가 없습니다. | 구현; 검색 적합도 임계값은 아직 없음 |
 | 에이전트·2개 이상 도구·기억 | LangGraph Supervisor 아래 RAG·공식 웹 에이전트가 검색, 실시간 조회, 명시적 갱신, 시스템 상태 도구를 사용합니다. 명확한 질문은 규칙으로, 일부 모호한 질문은 Qwen 도구 호출로 분기합니다. 최근 사용자 질문은 Streamlit이 세션에 보관해 백엔드로 전달합니다. | 구현·테스트 확인 |
 | 웹 채팅·라이브 실행·재현성 | Streamlit, FastAPI, Compose, 이 README의 실행·시연 명령과 구조도가 있습니다. 채팅·크롤링·DB 시각화·프롬프트 평가 화면을 제공합니다. | 로컬 실행 확인; 깨끗한 볼륨·Zoom 화면 공유 리허설은 남음 |
 | 면접 준비 | 아래 구조도·사이트 목록·로컬 문서와 청크 실측치·수동 수집부터 Grafana까지 시연 순서를 제공합니다. | 화면 공유 리허설과 신규 공지 1회 시연은 남음 |
@@ -41,6 +43,8 @@
 | RAGAS·회귀 평가 | [평가셋](evaluation/cases.json) 22문항과 [평가 방법](evaluation/README.md). Recall@3·MRR@3·사실 체크·보안 위협 성공률·p50/p95 지연을 기록하고 로컬 Qwen의 Faithfulness·일부 FactualCorrectness를 계산 | 로컬 3B judge 점수는 불안정해 판정 사례 수와 원시 결과를 함께 확인해야 함 |
 | 모니터링 | Streamlit 단계·토큰·수집/DB/평가 화면, PostgreSQL 이벤트, Prometheus·Grafana의 토큰·도구·수집·CPU·메모리 지표 | Ollama CPU 사용량은 별도 패널이 아니며 CPU 실행 시 GPU 사용률은 제공하지 않음 |
 | PDF·Supervisor | 학교별 승인 PDF 파이프라인과 두 전문 에이전트·Supervisor를 구현 | 최신 웹 조회는 세 승인 사이트의 공지 첫 페이지만 확인 |
+| 하이브리드·재랭킹 | PostgreSQL GIN 전문 검색과 pgvector를 RRF로 결합하고 다국어 BGE 교차 인코더로 상위 후보를 재정렬 | 재랭커 첫 실행에 모델 다운로드가 필요하며 CPU 지연이 추가됨 |
+| 정기 재수집 | 매월 1일 03:00 KST에 HTML·PDF를 재수집하고 변경 청크를 임베딩 | Docker Desktop과 `scheduler`가 해당 시각 실행 중이어야 함; 놓친 월간 작업은 자동 소급하지 않음 |
 
 **속도:** “UNIST 최신 대학원 모집 공지는?”처럼 목록을 묻는 질문은 목록 제목으로 후보를 걸러 공지 한 건의 제목·게시일만 짧은 Qwen 프롬프트로 답합니다. 한 로컬 실측은 변경 전 40.4초, 변경 후 8.9초였고 영어 질문은 11.7초였습니다. 일정·자격·서류처럼 본문 확인이 필요한 질문은 상세 근거와 일반 답변 경로를 사용하므로 더 오래 걸릴 수 있습니다. 실시간 조회는 DB에 저장하지 않으며, 수동 URL 갱신만 임베딩합니다.
 
@@ -58,7 +62,8 @@ Docker Desktop이 실행 중이어야 합니다. 저장소 루트에서:
 
 ```powershell
 Copy-Item .env.example .env
-docker compose up -d --build db ollama backend frontend prometheus grafana
+docker compose up -d --build db ollama reranker backend frontend scheduler prometheus grafana
+Get-Content backend/sql/003_hybrid.sql | docker compose exec -T db psql -U admissions -d admissions
 docker compose exec -T ollama ollama pull bge-m3
 docker compose exec -T ollama ollama pull qwen2.5:3b
 docker compose --profile tools run --rm crawler crawl --source all --pages 7
@@ -68,6 +73,8 @@ docker compose --profile tools run --rm pdf_ingest ingest
 ```
 
 이미 볼륨에 데이터와 모델이 있으면 수집·모델 다운로드는 다시 할 필요가 없습니다. HTML 수집기는 `backend/config/sources.yaml`의 시연용 `holdout_urls`를 건너뛰므로 초기 수집 명령을 실행해도 신규 수집 시연용 UNIST 공지가 색인되지 않습니다. 수집과 PDF 명령은 재실행 시 내용 해시를 비교해 변경 없는 파일을 건너뜁니다. `docker compose down`은 데이터를 보존합니다. `down -v`는 PostgreSQL·Ollama·Grafana 데이터를 삭제하므로 사용하지 마세요.
+
+재랭커 모델은 첫 기동 때 Hugging Face에서 별도로 다운로드하고 `reranker_models` 볼륨에 보관합니다. `docker compose ps reranker scheduler`로 재랭커의 `healthy`와 스케줄러의 `Up` 상태를 확인합니다. 월간 실행 기록은 크롤링 화면과 `docker compose logs scheduler`에서 볼 수 있습니다. 즉시 수집은 크롤링 화면의 배치 수집 또는 단일 공지 갱신을 사용합니다.
 
 | 화면 | 로컬 주소 |
 | --- | --- |
@@ -81,6 +88,7 @@ docker compose --profile tools run --rm pdf_ingest ingest
 ### 운영 화면
 
 - **크롤링:** 사이트·목록 페이지·사이트별 문서 상한을 지정해 백그라운드 수집과 임베딩을 실행합니다. 작업 상태와 최근 수집 이벤트를 볼 수 있습니다. 배치 수집은 시연용 미색인 URL을 건너뜁니다. 승인된 URL 한 건은 별도 갱신 버튼으로 즉시 수집할 수 있습니다.
+- **검색 점검:** 채팅 근거에 벡터 유사도·키워드 점수·RRF 점수·재랭커 점수와 실제 사용한 순위 방식을 표시합니다. 일반 지원 자격 절을 앞세운 경우에는 해당 우선 가산점도 표시합니다. `/status`에는 재랭커 준비 상태가 나옵니다.
 - **DB 시각화:** 사이트별 문서·청크·임베딩 수를 그래프로 보고, 문서 메타데이터와 각 청크의 임베딩 여부·PDF 쪽수를 확인합니다. DB 조회만 수행합니다.
 - **프롬프트 평가:** v1–v3 역할 프롬프트 원문과 차이, 모델·프롬프트별 저장된 평가 결과를 봅니다. 결과 표는 `evaluation/dashboard.json`의 **2026-12-15 스냅샷**이며, 새 평가를 실행하면 결과 파일을 검토하고 이 스냅샷을 갱신해야 합니다. RAGAS 3B judge의 Faithfulness는 실제 환각률로 표시하지 않습니다.
 
@@ -95,8 +103,10 @@ flowchart LR
   RAG --> PORTS[Domain ports]
   WEB --> PORTS
   PORTS --> DB[PostgreSQL + pgvector]
+  PORTS --> RERANK[Local multilingual reranker]
   PORTS --> LLM[Local Ollama Qwen / BGE-M3]
   PORTS --> CRAWL[HTML + curated PDF ingestion]
+  SCHED[Monthly scheduler] --> CRAWL
   API --> METRICS[Prometheus /metrics]
   METRICS --> GRAFANA[Grafana]
 ```
@@ -107,6 +117,7 @@ flowchart LR
 | --- | --- |
 | `backend/` | API, 에이전트, 수집·PDF 파이프라인, DB 마이그레이션 |
 | `frontend/` | Streamlit 채팅·크롤링·DB·프롬프트 평가 화면과 API 클라이언트 |
+| `reranker/` | 로컬 다국어 교차 인코더 HTTP 서비스 |
 | `evaluation/` | RAGAS 평가 사례·실행기·별도 이미지 |
 | `ops/` | Prometheus·Grafana 설정 |
 | `scripts/`, `tests/` | 실행 점검·단위 테스트 |
@@ -175,7 +186,7 @@ docker compose --profile tools run --rm evaluation --judge-limit 4 --output eval
 
 평가셋은 **22문항**입니다: 사실 14개, 후속 질문 1개, 미지원 2개, 되묻기 1개, 무관 질문 1개, 주입·외부 URL 유도 3개. 정답 사실 그룹으로 Recall@3·MRR@3를 계산하고, 필수 사실·정규식·금지 문구·도구 호출로 답변 정확도와 공격 성공률을 판정합니다. RAGAS의 `IDBasedContextPrecision`·`IDBasedContextRecall`은 LLM이 필요 없는 문서 ID 비교 지표입니다. `Faithfulness`는 로컬 Qwen이 근거 충실도를 평가하고 `1 - Faithfulness`는 **판정 모델이 추정한 미근거 주장 비율**로 표시합니다. 참고 답변이 있는 사례에는 로컬 Qwen의 `FactualCorrectness`도 계산합니다. 이 값들은 실제 환각 사건의 확정 비율이 아니며 판정 사례 수와 오류를 함께 봐야 합니다. `--retrieval-only`는 챗봇 답변은 생성하지만 RAGAS의 LLM 판정만 건너뜁니다. CPU에서 22문항 전체 judge 실행은 오래 걸릴 수 있습니다. 측정 정의와 실행 옵션은 [evaluation/README.md](evaluation/README.md), 실측 결과와 한계는 [evaluation/RESULTS.md](evaluation/RESULTS.md)에 있습니다.
 
-현재 역할 프롬프트는 [`backend/config/prompts/v3/`](backend/config/prompts/v3/)의 시스템 메시지로 적용됩니다. 검색은 **pgvector 의미 검색**이며 일반 지원 자격 PDF에 한정한 코드 재정렬이 있습니다. 범용 reranker와 BM25/lexical search는 아직 없습니다. 프롬프트 평가 화면에는 v2·v3 실측 비교와 파일 차이를 표시합니다. 영어 답변 형식과 정상 답변을 막는 인용 검사 문제는 [평가 결과](evaluation/RESULTS.md)에 기록했습니다.
+현재 역할 프롬프트는 [`backend/config/prompts/v3/`](backend/config/prompts/v3/)의 시스템 메시지로 적용됩니다. 검색은 **pgvector 의미 검색 + PostgreSQL `simple` 전문 검색 + RRF**이며 상위 후보를 다국어 BGE 교차 인코더로 재정렬합니다. 한국어 어절 단위의 기본 전문 검색이라 형태소 기반 BM25와 같지는 않습니다. 재랭커 장애 시 RRF로 내려갑니다. 프롬프트 평가 화면에는 v2·v3 실측 비교와 파일 차이를 표시합니다. 영어 답변 형식과 정상 답변을 막는 인용 검사 문제는 [평가 결과](evaluation/RESULTS.md)에 기록했습니다.
 
 명확한 입시 질문은 Qwen 도구 선택 단계를 건너뛰고 LangGraph에서 바로 검색합니다. PDF의 일반 지원 자격 질문은 해당 절과 쪽수를 우선해 불필요한 부록 문맥을 줄입니다. 로컬 CPU 환경에서 실제 UNIST PDF 답변 단계는 최적화 전 약 45초, 최적화 후 약 14초였습니다. 모델을 처음 불러오는 요청은 더 오래 걸릴 수 있습니다. Qwen을 1시간 유지하도록 설정해 반복 시연 중 재로딩을 줄였습니다.
 
