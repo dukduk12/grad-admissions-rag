@@ -55,6 +55,7 @@ def test_supervisor_delegates_indexed_question_to_rag():
     agent, knowledge = make_agent()
     result = agent.run("UNIST 2027학년도 모집은?", "test")
     assert result["worker"] == "rag"
+    assert result["response_language"] == "ko"
     assert knowledge.calls == ["search"]
     assert [step["tool"] for step in result["steps"]] == ["supervisor_route", "route", "search_kb", "qwen_answer"]
 

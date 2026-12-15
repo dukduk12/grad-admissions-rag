@@ -7,7 +7,7 @@ from typing import Any, TypedDict
 from langgraph.graph import END, START, StateGraph
 
 from ..domain.models import Evidence, KnowledgePort, ModelPort
-from ..domain.language import is_english
+from ..domain.language import is_english, localize_weekdays
 
 
 URL = re.compile(r"https://[^\s<>\]\)]+")
@@ -163,6 +163,7 @@ class AdmissionsAgent:
             answer_question = (str(state.get("args", {}).get("query") or question)
                                if state.get("reason", "").startswith("Carry forward") else question)
             answer, usage = self.model.answer(answer_question, state.get("history", []), evidence)
+            answer = localize_weekdays(answer, english)
             if not answer:
                 raise ValueError("empty model answer")
             citations = [int(n) for n in re.findall(r"\[(\d+)\]", answer)]

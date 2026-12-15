@@ -6,6 +6,8 @@ from typing import Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from ..domain.language import is_english
+
 
 LIVE = re.compile(r"최신|최근|실시간|신규|새로운|새로\s*올라온|latest|newest|recent|live notice", re.I)
 NOTICE = re.compile(r"공지|모집|입학|notice|announcement|admission", re.I)
@@ -65,4 +67,5 @@ class SupervisorAgent:
         result = dict(state["result"])
         result["steps"] = [state["route_step"], *result.get("steps", [])]
         result["worker"] = state["worker"]
+        result["response_language"] = "en" if is_english(question) else "ko"
         return result

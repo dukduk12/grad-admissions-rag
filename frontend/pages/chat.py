@@ -27,6 +27,8 @@ def render():
             st.text(turn["answer"])
             if turn.get("worker"):
                 st.caption(f"담당 에이전트: {'공식 웹' if turn['worker'] == 'web' else '하이브리드 RAG'}")
+            if turn.get("response_language"):
+                st.caption(f"선택된 답변 언어: {'영어' if turn['response_language'] == 'en' else '한국어'} (질문 기준)")
             if turn.get("sources"):
                 with st.expander(f"근거 {len(turn['sources'])}건"):
                     for i, source in enumerate(turn["sources"], 1):
@@ -43,7 +45,13 @@ def render():
                             if source.get("ranking_bonus"):
                                 st.caption(f"일반 지원 자격 절 우선 +{source['ranking_bonus']:.2f}")
                         st.caption(f"게시 {source.get('published_at') or '미상'} · 수집 {source.get('collected_at') or '미상'} · {source.get('source_type', 'html').upper()}" + (f" p.{source['page_number']}" if source.get("page_number") else ""))
-                        st.text(source["snippet"][:350])
+                        excerpt = source.get("prompt_excerpt")
+                        if excerpt:
+                            st.caption("답변 생성에 전달된 근거")
+                            st.text(excerpt)
+                        if not excerpt or excerpt != source["snippet"]:
+                            st.caption("검색 청크 전문")
+                            st.text(source["snippet"])
             with st.expander("내부 동작 · 도구와 지연"):
                 for step in turn.get("steps", []):
                     st.markdown(f"**{step['tool']}** · {step['duration_ms']} ms")

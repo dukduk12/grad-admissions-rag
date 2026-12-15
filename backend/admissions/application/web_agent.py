@@ -7,7 +7,7 @@ from typing import Any, TypedDict
 from langgraph.graph import END, START, StateGraph
 
 from ..domain.models import Evidence, KnowledgePort, ModelPort
-from ..domain.language import is_english
+from ..domain.language import is_english, localize_weekdays
 
 
 URL = re.compile(r"https://[^\s<>\]\)]+")
@@ -98,6 +98,7 @@ class OfficialWebAgent:
                 answer, usage = self.model.answer_notice_list(question, evidence)
             else:
                 answer, usage = self.model.answer(question, state.get("history", []), evidence)
+            answer = localize_weekdays(answer, english)
             if not answer:
                 raise ValueError("empty model answer")
             citations = [int(number) for number in re.findall(r"\[(\d+)\]", answer)]

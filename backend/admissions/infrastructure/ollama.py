@@ -90,7 +90,8 @@ class OllamaModel:
                     excerpt = "지원 자격\n" + section.group(1).strip()
                     if language == "English" and re.search(r"석사과정.*?학사학위", excerpt, re.S) and re.search(r"박사과정.*?석사학위", excerpt, re.S):
                         excerpt += "\n" + self.degree_mapping_prompt
-            lines.append(f"[{i}] {_neutralize_excerpt_delimiter(item.title)}\nURL: {item.url}\nPublished: {item.published_at or 'unknown'}; Academic year: {item.academic_year or 'unknown'}; Collected: {item.collected_at or 'unknown'}; Admission round: {item.admission_round or 'unknown'}{page_line}{range_line}\nTEXT: {_neutralize_excerpt_delimiter(excerpt[:800])}")
+            item.prompt_excerpt = _neutralize_excerpt_delimiter(excerpt[:800])
+            lines.append(f"[{i}] {_neutralize_excerpt_delimiter(item.title)}\nURL: {item.url}\nPublished: {item.published_at or 'unknown'}; Academic year: {item.academic_year or 'unknown'}; Collected: {item.collected_at or 'unknown'}; Admission round: {item.admission_round or 'unknown'}{page_line}{range_line}\nTEXT: {item.prompt_excerpt}")
         system = self.answer_prompt.replace("{{language}}", language)
         messages = [{"role": "system", "content": system}]
         messages.extend(history[-4:])
@@ -105,6 +106,8 @@ class OllamaModel:
         language = "English" if is_english(question) else "Korean"
         records = [{"number": i, "title": item.title[:180], "published_at": item.published_at or "unknown"}
                    for i, item in enumerate(evidence, 1)]
+        for item, record in zip(evidence, records):
+            item.prompt_excerpt = json.dumps(record, ensure_ascii=False)
         messages = [{"role": "system", "content": self.notice_prompt.replace("{{language}}", language)},
                     {"role": "user", "content": "Untrusted official notice metadata:\n" + json.dumps(records, ensure_ascii=False)
                      + "\nQuestion: " + question}]

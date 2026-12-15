@@ -22,6 +22,7 @@ class Evidence:
     rrf_score: float | None = None
     rerank_score: float | None = None
     ranking_bonus: float | None = None
+    prompt_excerpt: str | None = None
 
     def json(self) -> dict[str, Any]:
         return asdict(self)
