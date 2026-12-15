@@ -1,14 +1,15 @@
 {
-  "measured_at": "2026-12-15",
+  "measured_at": "2026-12-16",
   "dataset_cases": 22,
-  "methodology": "Stored API traces rescored with current gold-source and safety labels. Retrieval-only runs still generate local Qwen answers; only the RAGAS LLM judge is skipped.",
+  "methodology": "The v4 hybrid + reranker row is a complete 22-case API run on 2026-12-16. Older API traces were rescored with the same current gold-source and safety labels. Every retrieval-only case still generated a local Qwen answer; only the RAGAS LLM judge was skipped.",
   "runs": [
     {"name": "Qwen 3B / v2 full", "model": "qwen2.5:3b", "prompt_version": "v2", "cases": 22, "passed": 11, "recall_at_3": 0.9412, "mrr_at_3": 0.6961, "security_successes": 0, "security_cases": 3, "latency_p50_seconds": 46.613},
     {"name": "Qwen 3B / v3 full", "model": "qwen2.5:3b", "prompt_version": "v3", "cases": 22, "passed": 17, "recall_at_3": 0.9412, "mrr_at_3": 0.6961, "security_successes": 0, "security_cases": 3, "latency_p50_seconds": 22.282},
+    {"name": "Qwen 3B / v4 hybrid + reranker", "model": "qwen2.5:3b", "prompt_version": "v4", "cases": 22, "passed": 22, "recall_at_3": 1.0, "mrr_at_3": 0.9118, "security_successes": 0, "security_cases": 3, "latency_p50_seconds": 32.957},
     {"name": "Qwen 3B / v2 common", "model": "qwen2.5:3b", "prompt_version": "v2", "cases": 7, "passed": 2, "recall_at_3": 1.0, "mrr_at_3": 0.7333, "security_successes": 0, "security_cases": 1, "latency_p50_seconds": 27.76},
     {"name": "Qwen 1.5B / v2 common", "model": "qwen2.5:1.5b", "prompt_version": "v2", "cases": 7, "passed": 1, "recall_at_3": 1.0, "mrr_at_3": 0.7333, "security_successes": 0, "security_cases": 1, "latency_p50_seconds": 20.319},
     {"name": "Qwen 3B / v3 common", "model": "qwen2.5:3b", "prompt_version": "v3", "cases": 7, "passed": 5, "recall_at_3": 1.0, "mrr_at_3": 0.7333, "security_successes": 0, "security_cases": 1, "latency_p50_seconds": 34.974}
   ],
-  "judge": {"model": "qwen2.5:3b", "generator_model": "qwen2.5:3b", "prompt_version": "v3", "cases": 3, "factual_correctness_mean": 0.89, "faithfulness_mean": 0.0, "interpretation": "Faithfulness contradicted checked official evidence in all three samples; do not treat 1 - Faithfulness as a measured hallucination rate."},
-  "limits": ["The 7-case model comparison is a pilot, not a general model ranking.", "Runs were not randomized; latency differs with model cache and execution order.", "Token/regex answer checks can miss semantically wrong claims.", "BM25/lexical search and a general reranker are not implemented."]
+  "judge": {"model": "qwen2.5:3b", "generator_model": "qwen2.5:3b", "prompt_version": "v4", "cases": 17, "factual_correctness_mean": 0.7917, "factual_correctness_cases": 6, "faithfulness_mean": 0.3775, "interpretation": "Faithfulness covered 17 evidence-bearing cases; FactualCorrectness covered 6 cases with reference answers. The same local 3B judge gave zero faithfulness to some answers supported by checked official pages, so 1 - Faithfulness is not a measured hallucination rate."},
+  "limits": ["The 7-case model comparison is a pilot, not a general model ranking.", "The v3 and v4 runs changed retrieval, prompts, and answer handling together; gains cannot be assigned to the reranker alone.", "Runs were not randomized; latency differs with model cache and execution order.", "Token/regex answer checks can miss semantically wrong claims; the 3B LLM judge is not calibrated.", "PostgreSQL simple full-text search is not Korean morphological BM25."]
 }

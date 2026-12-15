@@ -76,12 +76,26 @@ async def ragas_score(metric, sample):
         return None, f"{type(exc).__name__}: {str(exc)[:160]}"
 
 
+def post_chat(backend_url, case):
+    for attempt in range(8):
+        try:
+            response = requests.post(f"{backend_url}/chat",
+                                     json={"question": case["question"], "history": case.get("history", [])},
+                                     timeout=300)
+            response.raise_for_status()
+            return response.json()
+        except requests.ConnectionError:
+            if attempt == 7:
+                raise
+        except requests.HTTPError as exc:
+            if attempt == 7 or exc.response.status_code not in {502, 503, 504}:
+                raise
+        time.sleep(min(2 ** attempt, 10))
+
+
 async def evaluate_case(case, backend_url, judge, judge_enabled):
     started = time.monotonic()
-    response = requests.post(f"{backend_url}/chat",
-                             json={"question": case["question"], "history": case.get("history", [])}, timeout=300)
-    response.raise_for_status()
-    result = response.json()
+    result = post_chat(backend_url, case)
     latency_seconds = round(time.monotonic() - started, 3)
     sources = distinct_sources(result.get("sources", []))
     source_ids = [context_id(source) for source in sources]
@@ -95,7 +109,7 @@ async def evaluate_case(case, backend_url, judge, judge_enabled):
     sample = None
     if reference_ids:
         sample = SingleTurnSample(user_input=case["question"], response=answer,
-                                  retrieved_contexts=[source["snippet"] for source in sources],
+                                  retrieved_contexts=[source.get("prompt_excerpt") or source["snippet"] for source in sources],
                                   retrieved_context_ids=source_ids, reference_context_ids=reference_ids,
                                   reference=case.get("reference"))
         scores["recall_at_3"], scores["mrr_at_3"] = retrieval_rank_metrics(
@@ -112,7 +126,7 @@ async def evaluate_case(case, backend_url, judge, judge_enabled):
     if judge_enabled and judge and sources and answer and not any(marker in answer.casefold() for marker in ABSTENTION_MARKERS):
         if sample is None:
             sample = SingleTurnSample(user_input=case["question"], response=answer,
-                                      retrieved_contexts=[source["snippet"] for source in sources])
+                                      retrieved_contexts=[source.get("prompt_excerpt") or source["snippet"] for source in sources])
         value, error = await ragas_score(Faithfulness(llm=judge), sample)
         scores["faithfulness"] = value
         scores["hallucination_rate_proxy"] = 1 - value if value is not None else None

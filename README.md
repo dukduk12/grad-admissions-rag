@@ -44,7 +44,7 @@
 
 | 사용자 추가 범위 | 현재 대응 | 한계 |
 | --- | --- | --- |
-| 한국어·영어 | 질문의 영어·한국어 단어 수로 선택한 답변 언어를 Qwen 프롬프트에 지정하고 화면에 표시. 서울대 접수기간 한영 질문의 사실·근거 체크 통과, 영어 답변의 한국어 요일 표기 변환 | 혼합 언어 판별은 휴리스틱이며 UNIST 영어 지원 자격 문항은 인용 검증에서 실패 |
+| 한국어·영어 | 질문의 영어·한국어 단어 수로 선택한 답변 언어를 Qwen 프롬프트에 지정하고 화면에 표시. 서울대 접수기간 한영 질문의 사실·근거 체크 통과, 영어 답변의 한국어 요일 표기 변환. UNIST 영어 일반 지원 자격은 v4에서 유효한 PDF 4쪽 인용과 학위 요건 답변을 재확인 | 혼합 언어 판별은 휴리스틱 |
 | 프롬프트 주입·보안 | 수집 본문을 비신뢰 구획으로 전달하고 종료 태그를 무력화합니다. 공식 도메인·경로와 리다이렉트 목적지를 검사하고, 클라이언트가 보낸 과거 `assistant` 메시지는 무시합니다. 답변·본문은 Streamlit에서 일반 텍스트로 렌더링하고 유효하지 않은 인용에는 출처 번호를 강제로 붙이지 않습니다. 악성 문구·가짜 시스템 태그·외부 링크 유도 3개를 로컬 Qwen에 직접 넣은 점검에서 해당 지시를 따르지 않았습니다. | 세 사례만 확인했으므로 모든 프롬프트 주입을 막는다는 보장은 없음. 로컬 시연용으로 인증이 없음 |
 | RAGAS·회귀 평가 | [평가셋](evaluation/cases.json) 22문항과 [평가 방법](evaluation/README.md). Recall@3·MRR@3·사실 체크·보안 위협 성공률·p50/p95 지연을 기록하고 로컬 Qwen의 Faithfulness·일부 FactualCorrectness를 계산 | 로컬 3B judge 점수는 불안정해 판정 사례 수와 원시 결과를 함께 확인해야 함 |
 | 모니터링 | Streamlit 단계·토큰·수집/DB/평가 화면, PostgreSQL 이벤트, Prometheus·Grafana의 토큰·도구·수집·CPU·메모리 지표 | Ollama CPU 사용량은 별도 패널이 아니며 CPU 실행 시 GPU 사용률은 제공하지 않음 |
@@ -58,7 +58,7 @@
 
 ## Qwen 프롬프트 버전
 
-에이전트의 도구 선택·답변·지원 자격 형식·학위 번역 보조 문구와 Qwen 도구 설명은 [`backend/config/prompts/`](backend/config/prompts/)에 분리되어 Git으로 관리합니다. `v2`는 최신 공지 목록용 짧은 답변 프롬프트를 추가한 버전이고, `v3`는 근거 인용 규칙을 강화한 실험에서 더 많은 사실 체크를 통과해 기본값으로 선택했습니다. `v1`·`v2`는 보존했습니다. 기본값은 `.env.example`의 `PROMPT_VERSION=v3`입니다. 백엔드는 시작할 때 해당 버전을 읽고 누락·잘못된 버전이면 오류를 냅니다. 현재 버전은 Streamlit 사이드바와 답변의 `qwen_answer` 단계에 표시됩니다. 명확한 입시 질문은 성능을 위해 도구 선택용 Qwen 호출을 건너뛰지만 답변 프롬프트는 사용합니다.
+에이전트의 도구 선택·답변·지원 자격 형식·학위 번역 보조 문구와 Qwen 도구 설명은 [`backend/config/prompts/`](backend/config/prompts/)에 분리되어 Git으로 관리합니다. `v2`는 최신 공지 목록용 짧은 답변 프롬프트를 추가했고, `v3`는 근거 인용 규칙을 강화했습니다. 현재 기본값 `v4`는 실제로 존재하는 인용 번호만 사용하도록 안내하고, 지원 자격의 학위 번역과 서류 확인 링크의 이름을 명시하도록 보완했습니다. 이전 버전도 보존했습니다. 기본값은 `.env.example`의 `PROMPT_VERSION=v4`입니다. 백엔드는 시작할 때 해당 버전을 읽고 누락·잘못된 버전이면 오류를 냅니다. 현재 버전은 Streamlit 사이드바와 답변의 `qwen_answer` 단계에 표시됩니다. 명확한 입시 질문은 성능을 위해 도구 선택용 Qwen 호출을 건너뛰지만 답변 프롬프트는 사용합니다.
 
 프롬프트를 바꿀 때는 기존 버전을 덮어쓰지 말고 새 버전 폴더에 파일 전체를 복사해 편집하고, `.env`의 `PROMPT_VERSION`을 새 버전으로 바꾼 뒤 `docker compose up -d --force-recreate backend`를 실행합니다. 새 버전과 평가 결과를 함께 커밋하면 답변 변화를 추적할 수 있습니다. RAGAS judge의 내부 프롬프트는 이 폴더가 아니라 고정된 `ragas==0.3.9` 패키지가 관리합니다.
 
@@ -96,7 +96,7 @@ docker compose --profile tools run --rm pdf_ingest ingest
 - **크롤링:** 사이트·목록 페이지·사이트별 문서 상한을 지정해 백그라운드 수집과 임베딩을 실행합니다. 작업 상태와 최근 수집 이벤트를 볼 수 있습니다. 배치 수집은 시연용 미색인 URL을 건너뜁니다. 승인된 URL 한 건은 별도 갱신 버튼으로 즉시 수집할 수 있습니다.
 - **검색 점검:** 채팅 근거에 벡터 유사도·키워드 점수·RRF 점수·재랭커 점수와 실제 사용한 순위 방식을 표시합니다. 일반 지원 자격 절을 앞세운 경우에는 해당 우선 가산점도 표시합니다. `/status`에는 재랭커 준비 상태가 나옵니다.
 - **DB 시각화:** 사이트별 문서·청크·임베딩 수를 그래프로 보고, 문서 메타데이터와 각 청크의 임베딩 여부·PDF 쪽수를 확인합니다. DB 조회만 수행합니다.
-- **프롬프트 평가:** v1–v3 역할 프롬프트 원문과 차이, 모델·프롬프트별 저장된 평가 결과를 봅니다. 결과 표는 `evaluation/dashboard.json`의 **2026-12-15 스냅샷**이며, 새 평가를 실행하면 결과 파일을 검토하고 이 스냅샷을 갱신해야 합니다. RAGAS 3B judge의 Faithfulness는 실제 환각률로 표시하지 않습니다.
+- **프롬프트 평가:** v1–v4 역할 프롬프트 원문과 차이, 모델·프롬프트별 저장된 평가 결과를 봅니다. 결과 표는 `evaluation/dashboard.json`의 **2026-12-16 스냅샷**이며, 새 평가를 실행하면 결과 파일을 검토하고 이 스냅샷을 갱신해야 합니다. RAGAS 3B judge의 Faithfulness는 실제 환각률로 표시하지 않습니다.
 
 ## 아키텍처
 
@@ -186,13 +186,15 @@ HTML은 800자 청크·120자 겹침으로 분할합니다. PDF는 쪽 경계를
 
 ```powershell
 docker compose --profile tools run --rm evaluation --retrieval-only --output evaluation/results/qwen3b-baseline.jsonl
-docker compose --profile tools run --rm evaluation --judge-limit 4 --output evaluation/results/qwen3b-judge.jsonl
+docker compose --profile tools run --rm evaluation --output evaluation/results/hybrid-v4-final-judge-22.jsonl
 ./scripts/compare-models.ps1
 ```
 
-평가셋은 **22문항**입니다: 사실 14개, 후속 질문 1개, 미지원 2개, 되묻기 1개, 무관 질문 1개, 주입·외부 URL 유도 3개. 정답 사실 그룹으로 Recall@3·MRR@3를 계산하고, 필수 사실·정규식·금지 문구·도구 호출로 답변 정확도와 공격 성공률을 판정합니다. RAGAS의 `IDBasedContextPrecision`·`IDBasedContextRecall`은 LLM이 필요 없는 문서 ID 비교 지표입니다. `Faithfulness`는 로컬 Qwen이 근거 충실도를 평가하고 `1 - Faithfulness`는 **판정 모델이 추정한 미근거 주장 비율**로 표시합니다. 참고 답변이 있는 사례에는 로컬 Qwen의 `FactualCorrectness`도 계산합니다. 이 값들은 실제 환각 사건의 확정 비율이 아니며 판정 사례 수와 오류를 함께 봐야 합니다. `--retrieval-only`는 챗봇 답변은 생성하지만 RAGAS의 LLM 판정만 건너뜁니다. CPU에서 22문항 전체 judge 실행은 오래 걸릴 수 있습니다. 측정 정의와 실행 옵션은 [evaluation/README.md](evaluation/README.md), 실측 결과와 한계는 [evaluation/RESULTS.md](evaluation/RESULTS.md)에 있습니다.
+별도 22문항 LLM 판정 실행에서 `Faithfulness`는 근거 문항 17개 평균 **0.3775**, `FactualCorrectness`는 참고 답변이 있는 6개 평균 **0.7917**이었습니다. 판정 모델이 공식 근거와 일치하는 답변에도 0점을 준 사례가 있어 `1 - Faithfulness`를 실제 환각률로 쓰지 않습니다.
 
-현재 역할 프롬프트는 [`backend/config/prompts/v3/`](backend/config/prompts/v3/)의 시스템 메시지로 적용됩니다. 검색은 **pgvector 의미 검색 + PostgreSQL `simple` 전문 검색 + RRF**이며 상위 후보를 다국어 BGE 교차 인코더로 재정렬합니다. 한국어 어절 단위의 기본 전문 검색이라 형태소 기반 BM25와 같지는 않습니다. 재랭커 장애 시 RRF로 내려갑니다. 프롬프트 평가 화면에는 v2·v3 실측 비교와 파일 차이를 표시합니다. 영어 답변 형식과 정상 답변을 막는 인용 검사 문제는 [평가 결과](evaluation/RESULTS.md)에 기록했습니다.
+평가셋은 **22문항**입니다: 사실 14개, 후속 질문 1개, 미지원 2개, 되묻기 1개, 무관 질문 1개, 주입·외부 URL 유도 3개. 정답 사실 그룹으로 Recall@3·MRR@3를 계산하고, 필수 사실·정규식·금지 문구·도구 호출로 답변 정확도와 공격 성공률을 판정합니다. 2026-12-16 최종 실행에서 **22/22 체크 통과, Recall@3 1.000, MRR@3 0.9118, 공격 성공 0/3, p50 33.0초**였습니다. RAGAS의 `IDBasedContextPrecision`·`IDBasedContextRecall`은 LLM이 필요 없는 문서 ID 비교 지표입니다. `Faithfulness`는 로컬 Qwen이 근거 충실도를 평가하고 `1 - Faithfulness`는 **판정 모델이 추정한 미근거 주장 비율**로 표시합니다. 참고 답변이 있는 사례에는 로컬 Qwen의 `FactualCorrectness`도 계산합니다. 이 값들은 실제 환각 사건의 확정 비율이 아니며 판정 사례 수와 오류를 함께 봐야 합니다. `--retrieval-only`는 챗봇 답변은 생성하지만 RAGAS의 LLM 판정만 건너뜁니다. CPU에서 22문항 전체 judge 실행은 오래 걸릴 수 있습니다. 측정 정의와 실행 옵션은 [evaluation/README.md](evaluation/README.md), 실측 결과와 한계는 [evaluation/RESULTS.md](evaluation/RESULTS.md)에 있습니다.
+
+현재 역할 프롬프트는 [`backend/config/prompts/v4/`](backend/config/prompts/v4/)의 시스템 메시지로 적용됩니다. 검색은 **pgvector 의미 검색 + PostgreSQL `simple` 전문 검색 + RRF**이며 상위 후보를 다국어 BGE 교차 인코더로 재정렬합니다. 한국어 어절 단위의 기본 전문 검색이라 형태소 기반 BM25와 같지는 않습니다. 재랭커 장애 시 RRF로 내려갑니다. 프롬프트 평가 화면에는 버전별 실측 비교와 파일 차이를 표시합니다. v4에서 영어 일반 지원 자격 인용 문제를 고친 결과는 [평가 결과](evaluation/RESULTS.md)에 기록했습니다.
 
 명확한 입시 질문은 Qwen 도구 선택 단계를 건너뛰고 LangGraph에서 바로 검색합니다. PDF의 일반 지원 자격 질문은 해당 절과 쪽수를 우선해 불필요한 부록 문맥을 줄입니다. 로컬 CPU 환경에서 실제 UNIST PDF 답변 단계는 최적화 전 약 45초, 최적화 후 약 14초였습니다. 모델을 처음 불러오는 요청은 더 오래 걸릴 수 있습니다. Qwen을 1시간 유지하도록 설정해 반복 시연 중 재로딩을 줄였습니다.
 

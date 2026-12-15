@@ -1,6 +1,6 @@
 param(
     [string[]]$Models = @('qwen2.5:1.5b', 'qwen2.5:3b'),
-    [string]$PromptVersion = 'v3'
+    [string]$PromptVersion = 'v4'
 )
 
 $ErrorActionPreference = 'Stop'

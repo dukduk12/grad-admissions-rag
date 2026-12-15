@@ -13,6 +13,7 @@ import yaml
 from pgvector.psycopg import register_vector
 
 from ..domain.models import Evidence
+from ..domain.dates import application_range
 from . import database
 from .embedding import MODEL as EMBEDDING_MODEL, _vectors
 from .scraper import Collector
@@ -36,7 +37,7 @@ class PgKnowledge:
                   "unist" if re.search(r"UNIST|울산과학기술원", query, re.I) else None)
         year_match = re.search(r"20\d{2}", query)
         year = int(year_match.group()) if year_match else None
-        rows = candidates(query, vector, source, year=year, count=50 if general_eligibility else 30)
+        rows = candidates(query, vector, source, year=year, count=50)
         evidence = [Evidence(source=r["source"], title=r["title"], url=r["url"],
                          snippet=r["snippet"], score=round(r["rrf"], 6),
                          published_at=r["published_at"].isoformat() if r["published_at"] else None,
@@ -77,6 +78,13 @@ class PgKnowledge:
                 evidence.sort(key=lambda item: item.rerank_score + (item.ranking_bonus or 0), reverse=True)
             except (requests.RequestException, KeyError, ValueError):
                 pass
+        if (evidence and evidence[0].source_type == "pdf"
+                and evidence[0].parent_url
+                and re.search(r"원서\s*접수|application.*(?:window|dates|open|close)", query, re.I)):
+            parent = self.by_url(evidence[0].parent_url)
+            if parent and parent.academic_year == year and application_range(parent.snippet):
+                parent.retrieval_method = "verified_parent_notice"
+                return [parent]
         return evidence[:limit]
 
     def live_search(self, query, limit=2):
@@ -189,7 +197,7 @@ class PgKnowledge:
         data = database.stats()
         data["embedding_model"] = EMBEDDING_MODEL
         data["generation_model"] = os.getenv("QWEN_MODEL", "qwen2.5:3b")
-        data["prompt_version"] = os.getenv("PROMPT_VERSION", "v3")
+        data["prompt_version"] = os.getenv("PROMPT_VERSION", "v4")
         data["retrieval"] = "pgvector + PostgreSQL FTS + RRF"
         data["reranker_model"] = "BAAI/bge-reranker-v2-m3" if self.reranker_enabled else None
         try:

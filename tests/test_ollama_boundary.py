@@ -14,6 +14,24 @@ def test_versioned_qwen_prompts_load(monkeypatch):
     assert "doctoral applicants" in model.degree_mapping_prompt
 
 
+def test_v4_answer_prompt_lists_only_available_citations(monkeypatch):
+    monkeypatch.setenv("PROMPT_VERSION", "v4")
+    model = OllamaModel()
+    captured = {}
+
+    def fake_chat(messages, tools=None, max_tokens=220):
+        captured["system"] = messages[0]["content"]
+        return {"content": "Supported answer [1]"}, {}
+
+    model._chat = fake_chat
+    evidence = [Evidence(source="unist", title="Guide", url="https://adm-g.unist.ac.kr/example",
+                         snippet="지원 자격 석사과정 학사학위 박사과정 석사학위", score=0.9,
+                         source_type="pdf", page_number=4)]
+    model.answer("What are UNIST eligibility requirements?", [], evidence)
+    assert "Only these source labels exist in this response: [1]" in captured["system"]
+    assert "{{available_citations}}" not in captured["system"]
+
+
 def test_invalid_prompt_version_rejected(monkeypatch):
     monkeypatch.setenv("PROMPT_VERSION", "../private")
     with pytest.raises(ValueError, match="PROMPT_VERSION"):

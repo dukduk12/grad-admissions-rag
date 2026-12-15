@@ -15,7 +15,7 @@ def dashboard():
     versions = sorted(path.name for path in PROMPTS.iterdir()
                       if path.is_dir() and re.fullmatch(r"v\d+", path.name))
     report["prompt_versions"] = versions
-    report["active_prompt_version"] = os.getenv("PROMPT_VERSION", "v3")
+    report["active_prompt_version"] = os.getenv("PROMPT_VERSION", "v4")
     return report
 
 

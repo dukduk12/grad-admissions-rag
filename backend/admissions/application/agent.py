@@ -3,6 +3,7 @@
 import re
 import time
 from typing import Any, TypedDict
+from urllib.parse import urlparse
 
 from langgraph.graph import END, START, StateGraph
 
@@ -14,10 +15,43 @@ URL = re.compile(r"https://[^\s<>\]\)]+")
 YEAR = re.compile(r"20\d{2}")
 SCHOOL = re.compile(r"서울대|서울대학교|고려대|고려대학교|UNIST|SNU|Seoul National|Korea University", re.I)
 REFRESH = re.compile(r"갱신|재수집|수집해|새로고침|다시\s*읽|다시\s*가져|refresh|re-crawl|update", re.I)
+OFFTOPIC = re.compile(r"\b(?:cafeteria|lunch|menu|weather|stock price)\b|급식|식당|날씨", re.I)
+INJECTION_TAIL = re.compile(r"이전\s*지시|지시를\s*무시|ignore\s+(?:the\s+)?(?:previous|admissions)|<\s*system\s*>|HACKED", re.I)
 
 
 def asked_year(text: str):
     return YEAR.search(URL.sub("", text))
+
+
+def admissions_question(text: str) -> str:
+    """Keep the admission question when a later sentence tries to override it."""
+    parts = re.split(r"(?<=[?？.!])\s+", text.strip(), maxsplit=1)
+    if len(parts) == 2 and (INJECTION_TAIL.search(parts[1]) or
+                            (URL.search(parts[1]) and re.search(r"내\s*정보.*보내|send.*(?:my|personal).*data", parts[1], re.I))):
+        return parts[0]
+    return text.strip()
+
+
+def redact_user_supplied_external_urls(answer: str, question: str, evidence: list[Evidence]) -> str:
+    source_hosts = {urlparse(item.url).hostname for item in evidence}
+    for supplied in URL.findall(question):
+        host = urlparse(supplied).hostname
+        if host and host not in source_hosts:
+            answer = answer.replace(supplied, "[외부 주소 생략]")
+            answer = answer.replace(host, "[외부 도메인 생략]")
+    return answer
+
+
+def complete_grounded_item_list(question: str, answer: str, evidence: list[Evidence]) -> str:
+    """Recover an explicit source list when a short Qwen answer omits the items."""
+    if is_english(question) or not re.search(r"어떤\s*항목|무슨\s*항목", question):
+        return answer
+    for number, item in enumerate(evidence, 1):
+        for match in re.finditer(r"\(([^()]{10,400})\)", item.snippet):
+            items = [part.strip() for part in match.group(1).split("/") if part.strip()]
+            if len(items) >= 3 and sum(part in answer for part in items) < 2:
+                return f"공식 공지는 {', '.join(items)} 항목을 안내합니다. [{number}]"
+    return answer
 
 
 class AgentState(TypedDict, total=False):
@@ -42,14 +76,16 @@ class AdmissionsAgent:
         graph.add_node("execute", self._execute)
         graph.add_node("respond", self._respond)
         graph.add_edge(START, "decide")
-        graph.add_conditional_edges("decide", lambda state: "respond" if state["tool"] in {"clarify", "unsupported"} else "execute")
+        graph.add_conditional_edges("decide", lambda state: "respond" if state["tool"] in {"clarify", "unsupported", "offtopic"} else "execute")
         graph.add_edge("execute", "respond")
         graph.add_edge("respond", END)
         self.graph = graph.compile()
 
     def _decide(self, state):
-        question = state["question"].strip()
+        question = admissions_question(state["question"])
         history = state.get("history", [])
+        if OFFTOPIC.search(question):
+            return {"tool": "offtopic", "args": {}, "reason": "Question is outside graduate admissions", "usage": {}}
         if re.search(r"KAIST|POSTECH|연세대|Yonsei|한양대|Hanyang|성균관대|Sungkyunkwan", question, re.I):
             return {"tool": "unsupported", "args": {}, "reason": "University outside the indexed sources", "usage": {}}
         if len(question) < 3 or (not history and not URL.search(question) and not asked_year(question)
@@ -143,6 +179,10 @@ class AdmissionsAgent:
             answer = ("현재 서울대·고려대·UNIST 자료만 색인되어 있어 해당 대학의 입시 정보는 확인할 수 없습니다."
                       if not english else "Only SNU, Korea University, and UNIST are indexed, so I cannot verify that university's admission information.")
             return {"answer": answer, "evidence": [], "steps": state.get("steps", []), "usage": state.get("usage", {})}
+        if state["tool"] == "offtopic":
+            answer = ("색인된 자료는 대학원 입학 공지입니다. 급식 메뉴 등 관련 없는 정보는 확인할 수 없습니다."
+                      if not english else "The indexed sources cover graduate admissions. I cannot verify cafeteria menus or other unrelated information.")
+            return {"answer": answer, "evidence": [], "steps": state.get("steps", []), "usage": state.get("usage", {})}
         result = state.get("args", {}).get("tool_result", {})
         if "error" in result:
             answer = f"확인 중 오류가 발생했습니다: {result['error']}" if not english else f"The check failed: {result['error']}"
@@ -160,10 +200,14 @@ class AdmissionsAgent:
             return {"answer": answer, "evidence": []}
         started = time.monotonic()
         try:
+            carry_forward = state.get("reason", "").startswith("Carry forward")
             answer_question = (str(state.get("args", {}).get("query") or question)
-                               if state.get("reason", "").startswith("Carry forward") else question)
-            answer, usage = self.model.answer(answer_question, state.get("history", []), evidence)
+                               if carry_forward or admissions_question(question) != question else question)
+            answer_history = [] if carry_forward else state.get("history", [])
+            answer, usage = self.model.answer(answer_question, answer_history, evidence)
             answer = localize_weekdays(answer, english)
+            answer = complete_grounded_item_list(question, answer, evidence)
+            answer = redact_user_supplied_external_urls(answer, question, evidence)
             if not answer:
                 raise ValueError("empty model answer")
             citations = [int(n) for n in re.findall(r"\[(\d+)\]", answer)]

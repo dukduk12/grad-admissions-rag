@@ -21,7 +21,7 @@ class OllamaModel:
     def __init__(self):
         self.base = os.getenv("OLLAMA_URL", "http://ollama:11434").rstrip("/")
         self.model_name = os.getenv("QWEN_MODEL", "qwen2.5:3b")
-        self.prompt_version = os.getenv("PROMPT_VERSION", "v3")
+        self.prompt_version = os.getenv("PROMPT_VERSION", "v4")
         if not re.fullmatch(r"v[1-9]\d*", self.prompt_version):
             raise ValueError("PROMPT_VERSION must be a version such as v1")
         prompt_dir = Path(__file__).resolve().parents[2] / "config" / "prompts" / self.prompt_version
@@ -92,7 +92,9 @@ class OllamaModel:
                         excerpt += "\n" + self.degree_mapping_prompt
             item.prompt_excerpt = _neutralize_excerpt_delimiter(excerpt[:800])
             lines.append(f"[{i}] {_neutralize_excerpt_delimiter(item.title)}\nURL: {item.url}\nPublished: {item.published_at or 'unknown'}; Academic year: {item.academic_year or 'unknown'}; Collected: {item.collected_at or 'unknown'}; Admission round: {item.admission_round or 'unknown'}{page_line}{range_line}\nTEXT: {item.prompt_excerpt}")
-        system = self.answer_prompt.replace("{{language}}", language)
+        available_citations = ", ".join(f"[{number}]" for number in range(1, len(evidence) + 1))
+        system = (self.answer_prompt.replace("{{language}}", language)
+                  .replace("{{available_citations}}", available_citations))
         messages = [{"role": "system", "content": system}]
         messages.extend(history[-4:])
         eligibility_instruction = "\n" + self.eligibility_prompt if re.search(r"지원\s*자격|eligibility", question, re.I) else ""

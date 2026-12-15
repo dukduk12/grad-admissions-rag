@@ -1,0 +1,46 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "search_kb",
+      "description": "Search official graduate admissions notices in PostgreSQL. Use for admission facts and follow-up questions.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {"type": "string", "description": "Standalone question including school and year from history"},
+          "reason": {"type": "string", "description": "Short reason for using this tool"}
+        },
+        "required": ["query", "reason"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "refresh_official_page",
+      "description": "Re-fetch one known official admissions notice URL when the user explicitly asks to refresh or add that page.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "url": {"type": "string"},
+          "reason": {"type": "string"}
+        },
+        "required": ["url", "reason"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "get_system_status",
+      "description": "Read document counts, embedding counts, and local model status. Use only for questions about this bot's internal state.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "reason": {"type": "string"}
+        },
+        "required": ["reason"]
+      }
+    }
+  }
+]

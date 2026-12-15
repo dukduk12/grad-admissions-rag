@@ -36,6 +36,8 @@ $crawlView = Invoke-RestMethod 'http://localhost:8000/ops/crawl'
 if ($crawlView.sources.Count -ne 3) { throw 'crawl dashboard API failed' }
 $frontend = Invoke-WebRequest 'http://localhost:8501' -UseBasicParsing
 if ($frontend.StatusCode -ne 200) { throw 'frontend unavailable' }
+$frontendImports = docker compose exec -T frontend python -c "from frontend.pages import chat,crawl,database,prompts; print('ok')"
+if ($LASTEXITCODE -ne 0 -or $frontendImports.Trim() -ne 'ok') { throw 'frontend pages cannot import' }
 $metrics = Invoke-RestMethod 'http://localhost:8000/metrics'
 if ($metrics -notmatch 'admissions_ollama_tokens_total' -or $metrics -notmatch 'admissions_documents') { throw 'backend metrics missing' }
 $targets = Invoke-RestMethod 'http://localhost:9090/api/v1/targets'
