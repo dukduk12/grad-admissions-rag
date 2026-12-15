@@ -1,4 +1,4 @@
-from backend.admissions.interfaces import cli
+from backend.admissions.infrastructure import collection
 
 
 def test_crawl_preserves_holdout_and_records_duplicate(monkeypatch):
@@ -23,10 +23,10 @@ def test_crawl_preserves_holdout_and_records_duplicate(monkeypatch):
         def extract(self, source, url, response):
             return {"url": url, "title": "Duplicate notice"}
 
-    monkeypatch.setattr(cli, "Collector", FakeCollector)
-    monkeypatch.setattr(cli.db, "save_document", lambda doc: saved.append(doc["url"]) or "duplicate")
-    monkeypatch.setattr(cli.db, "event", lambda *args: events.append(args))
-    counts = cli.crawl("unist", {"max_pages": 1, "holdout_urls": [holdout]}, 1, None)
+    monkeypatch.setattr(collection, "Collector", FakeCollector)
+    monkeypatch.setattr(collection.db, "save_document", lambda doc: saved.append(doc["url"]) or "duplicate")
+    monkeypatch.setattr(collection.db, "event", lambda *args: events.append(args))
+    counts = collection.crawl("unist", {"max_pages": 1, "holdout_urls": [holdout]}, 1, None)
     assert counts["skipped"] == 1
     assert counts["duplicate"] == 1
     assert counts["errors"] == 0

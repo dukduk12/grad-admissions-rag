@@ -21,6 +21,8 @@
 
 ## 과제 요구사항 대응 현황
 
+원문 `.docx`의 **필수·선택 항목 전체**를 증거와 미완료 사항까지 대조한 표는 [ASSIGNMENT_AUDIT.md](ASSIGNMENT_AUDIT.md)에 있습니다. 아래 표는 시연에 필요한 핵심 요약입니다.
+
 | 필수 항목 | 구현과 확인 방법 | 현재 판정 |
 | --- | --- | --- |
 | 로컬 오픈웨이트 LLM | Ollama `qwen2.5:3b`가 답변을 생성하고 로컬 `bge-m3`가 임베딩합니다. `/status`와 Grafana에서 모델·토큰·실행 장치를 확인합니다. | 구현·로컬 실행 확인 |
@@ -29,7 +31,7 @@
 | 단일 공지 재수집 시연 | 명시적 URL만 `refresh_official_page`로 재수집·증분 임베딩합니다. 아래 UNIST 미색인 URL은 시연용으로 보존했습니다. | 코드·모의 테스트 확인; 면접 현장 신규 수집은 남음 |
 | RAG·출처·증분 색인 | 800자 청크·120자 겹침, pgvector 코사인 검색, 공식 URL·PDF 쪽수 표시, 변경 문서의 청크만 갱신합니다. 근거가 없거나 인용이 유효하지 않으면 불확실성을 알립니다. 되묻기·미지원 질문·시스템 상태에는 입시 출처가 없습니다. | 구현; 검색 적합도 임계값은 아직 없음 |
 | 에이전트·2개 이상 도구·기억 | LangGraph Supervisor 아래 RAG·공식 웹 에이전트가 검색, 실시간 조회, 명시적 갱신, 시스템 상태 도구를 사용합니다. 명확한 질문은 규칙으로, 일부 모호한 질문은 Qwen 도구 호출로 분기합니다. 최근 사용자 질문은 Streamlit이 세션에 보관해 백엔드로 전달합니다. | 구현·테스트 확인 |
-| 웹 채팅·라이브 실행·재현성 | Streamlit, FastAPI, Compose, 이 README의 실행·시연 명령과 구조도가 있습니다. | 로컬 실행 확인; 깨끗한 볼륨·Zoom 화면 공유 리허설은 남음 |
+| 웹 채팅·라이브 실행·재현성 | Streamlit, FastAPI, Compose, 이 README의 실행·시연 명령과 구조도가 있습니다. 채팅·크롤링·DB 시각화·프롬프트 평가 화면을 제공합니다. | 로컬 실행 확인; 깨끗한 볼륨·Zoom 화면 공유 리허설은 남음 |
 | 면접 준비 | 아래 구조도·사이트 목록·로컬 문서와 청크 실측치·수동 수집부터 Grafana까지 시연 순서를 제공합니다. | 화면 공유 리허설과 신규 공지 1회 시연은 남음 |
 
 | 사용자 추가 범위 | 현재 대응 | 한계 |
@@ -37,7 +39,7 @@
 | 한국어·영어 | 질문 언어 판별, 다국어 임베딩, Qwen 답변 언어 지시, 입시 용어 번역, 한영 평가 사례 | 질문이 두 언어를 섞으면 판별 휴리스틱이 틀릴 수 있음 |
 | 프롬프트 주입·보안 | 수집 본문을 비신뢰 구획으로 전달하고 종료 태그를 무력화합니다. 공식 도메인·경로와 리다이렉트 목적지를 검사하고, 클라이언트가 보낸 과거 `assistant` 메시지는 무시합니다. 답변·본문은 Streamlit에서 일반 텍스트로 렌더링하고 유효하지 않은 인용에는 출처 번호를 강제로 붙이지 않습니다. 악성 문구·가짜 시스템 태그·외부 링크 유도 3개를 로컬 Qwen에 직접 넣은 점검에서 해당 지시를 따르지 않았습니다. | 세 사례만 확인했으므로 모든 프롬프트 주입을 막는다는 보장은 없음. 로컬 시연용으로 인증이 없음 |
 | RAGAS·회귀 평가 | [평가셋](evaluation/cases.json) 22문항과 [평가 방법](evaluation/README.md). Recall@3·MRR@3·사실 체크·보안 위협 성공률·p50/p95 지연을 기록하고 로컬 Qwen의 Faithfulness·일부 FactualCorrectness를 계산 | 로컬 3B judge 점수는 불안정해 판정 사례 수와 원시 결과를 함께 확인해야 함 |
-| 모니터링 | Streamlit 단계·토큰, PostgreSQL 이벤트, Prometheus·Grafana의 토큰·도구·수집·CPU·메모리 지표 | Ollama CPU 사용량은 별도 패널이 아니며 CPU 실행 시 GPU 사용률은 제공하지 않음 |
+| 모니터링 | Streamlit 단계·토큰·수집/DB/평가 화면, PostgreSQL 이벤트, Prometheus·Grafana의 토큰·도구·수집·CPU·메모리 지표 | Ollama CPU 사용량은 별도 패널이 아니며 CPU 실행 시 GPU 사용률은 제공하지 않음 |
 | PDF·Supervisor | 학교별 승인 PDF 파이프라인과 두 전문 에이전트·Supervisor를 구현 | 최신 웹 조회는 세 승인 사이트의 공지 첫 페이지만 확인 |
 
 **속도:** “UNIST 최신 대학원 모집 공지는?”처럼 목록을 묻는 질문은 목록 제목으로 후보를 걸러 공지 한 건의 제목·게시일만 짧은 Qwen 프롬프트로 답합니다. 한 로컬 실측은 변경 전 40.4초, 변경 후 8.9초였고 영어 질문은 11.7초였습니다. 일정·자격·서류처럼 본문 확인이 필요한 질문은 상세 근거와 일반 답변 경로를 사용하므로 더 오래 걸릴 수 있습니다. 실시간 조회는 DB에 저장하지 않으며, 수동 URL 갱신만 임베딩합니다.
@@ -69,12 +71,18 @@ docker compose --profile tools run --rm pdf_ingest ingest
 
 | 화면 | 로컬 주소 |
 | --- | --- |
-| 채팅 | http://localhost:8501 |
+| 채팅·크롤링·DB 시각화·프롬프트 평가 | http://localhost:8501 (왼쪽 화면 선택) |
 | API 문서 | http://localhost:8000/docs |
 | Grafana | http://localhost:3000 (`admin` / `.env`의 `GRAFANA_ADMIN_PASSWORD`, 예제 기본값 `local_dev_only`) |
 | Prometheus | http://localhost:9090 |
 
 예제 `.env.example`의 PostgreSQL 비밀번호는 `admissions_dev_only`, Grafana 관리자 비밀번호는 `local_dev_only`입니다. 실제 값은 복사한 `.env`에서 바꿀 수 있으며 `.env`는 Git에서 제외됩니다. Streamlit 채팅에는 로그인 기능이 없습니다.
+
+### 운영 화면
+
+- **크롤링:** 사이트·목록 페이지·사이트별 문서 상한을 지정해 백그라운드 수집과 임베딩을 실행합니다. 작업 상태와 최근 수집 이벤트를 볼 수 있습니다. 배치 수집은 시연용 미색인 URL을 건너뜁니다. 승인된 URL 한 건은 별도 갱신 버튼으로 즉시 수집할 수 있습니다.
+- **DB 시각화:** 사이트별 문서·청크·임베딩 수를 그래프로 보고, 문서 메타데이터와 각 청크의 임베딩 여부·PDF 쪽수를 확인합니다. DB 조회만 수행합니다.
+- **프롬프트 평가:** v1–v3 역할 프롬프트 원문과 차이, 모델·프롬프트별 저장된 평가 결과를 봅니다. 결과 표는 `evaluation/dashboard.json`의 **2026-12-15 스냅샷**이며, 새 평가를 실행하면 결과 파일을 검토하고 이 스냅샷을 갱신해야 합니다. RAGAS 3B judge의 Faithfulness는 실제 환각률로 표시하지 않습니다.
 
 ## 아키텍처
 
@@ -93,12 +101,12 @@ flowchart LR
   METRICS --> GRAFANA[Grafana]
 ```
 
-`backend/admissions/domain`에는 모델·포트·순수 날짜 파서가, `application`에는 LangGraph 흐름이, `infrastructure`에는 DB·Ollama·HTML/PDF 수집과 계측이, `interfaces`에는 API·CLI가 있습니다. `frontend/app.py`는 백엔드 API 클라이언트입니다.
+`backend/admissions/domain`에는 모델·포트·순수 날짜 파서가, `application`에는 LangGraph 흐름과 수집 작업 조정이, `infrastructure`에는 DB·Ollama·HTML/PDF 수집·조회와 계측이, `interfaces`에는 API·CLI가 있습니다. `frontend/app.py`는 화면 선택 셸이고 `frontend/pages/`는 백엔드 API만 호출합니다. 배치 크롤링 로직은 CLI와 운영 화면이 같은 `infrastructure/collection.py`를 사용합니다.
 
 | 폴더 | 역할 |
 | --- | --- |
 | `backend/` | API, 에이전트, 수집·PDF 파이프라인, DB 마이그레이션 |
-| `frontend/` | Streamlit 화면과 API 클라이언트 |
+| `frontend/` | Streamlit 채팅·크롤링·DB·프롬프트 평가 화면과 API 클라이언트 |
 | `evaluation/` | RAGAS 평가 사례·실행기·별도 이미지 |
 | `ops/` | Prometheus·Grafana 설정 |
 | `scripts/`, `tests/` | 실행 점검·단위 테스트 |
@@ -167,7 +175,7 @@ docker compose --profile tools run --rm evaluation --judge-limit 4 --output eval
 
 평가셋은 **22문항**입니다: 사실 14개, 후속 질문 1개, 미지원 2개, 되묻기 1개, 무관 질문 1개, 주입·외부 URL 유도 3개. 정답 사실 그룹으로 Recall@3·MRR@3를 계산하고, 필수 사실·정규식·금지 문구·도구 호출로 답변 정확도와 공격 성공률을 판정합니다. RAGAS의 `IDBasedContextPrecision`·`IDBasedContextRecall`은 LLM이 필요 없는 문서 ID 비교 지표입니다. `Faithfulness`는 로컬 Qwen이 근거 충실도를 평가하고 `1 - Faithfulness`는 **판정 모델이 추정한 미근거 주장 비율**로 표시합니다. 참고 답변이 있는 사례에는 로컬 Qwen의 `FactualCorrectness`도 계산합니다. 이 값들은 실제 환각 사건의 확정 비율이 아니며 판정 사례 수와 오류를 함께 봐야 합니다. `--retrieval-only`는 챗봇 답변은 생성하지만 RAGAS의 LLM 판정만 건너뜁니다. CPU에서 22문항 전체 judge 실행은 오래 걸릴 수 있습니다. 측정 정의와 실행 옵션은 [evaluation/README.md](evaluation/README.md), 실측 결과와 한계는 [evaluation/RESULTS.md](evaluation/RESULTS.md)에 있습니다.
 
-현재 역할 프롬프트는 [`backend/config/prompts/v2/`](backend/config/prompts/v2/)의 시스템 메시지로 적용됩니다. 검색은 **pgvector 의미 검색**이며 일반 지원 자격 PDF에 한정한 코드 재정렬이 있습니다. 범용 reranker와 BM25/lexical search는 아직 없습니다. 먼저 현재 기준선의 영어 검색 실패와 응답 지연을 측정하고, 이후 같은 평가셋으로 검색 방식을 비교해야 합니다.
+현재 역할 프롬프트는 [`backend/config/prompts/v3/`](backend/config/prompts/v3/)의 시스템 메시지로 적용됩니다. 검색은 **pgvector 의미 검색**이며 일반 지원 자격 PDF에 한정한 코드 재정렬이 있습니다. 범용 reranker와 BM25/lexical search는 아직 없습니다. 프롬프트 평가 화면에는 v2·v3 실측 비교와 파일 차이를 표시합니다. 영어 답변 형식과 정상 답변을 막는 인용 검사 문제는 [평가 결과](evaluation/RESULTS.md)에 기록했습니다.
 
 명확한 입시 질문은 Qwen 도구 선택 단계를 건너뛰고 LangGraph에서 바로 검색합니다. PDF의 일반 지원 자격 질문은 해당 절과 쪽수를 우선해 불필요한 부록 문맥을 줄입니다. 로컬 CPU 환경에서 실제 UNIST PDF 답변 단계는 최적화 전 약 45초, 최적화 후 약 14초였습니다. 모델을 처음 불러오는 요청은 더 오래 걸릴 수 있습니다. Qwen을 1시간 유지하도록 설정해 반복 시연 중 재로딩을 줄였습니다.
 

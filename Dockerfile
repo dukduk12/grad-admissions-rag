@@ -7,6 +7,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY backend ./backend
+COPY evaluation/dashboard.json ./evaluation/dashboard.json
 COPY tests ./tests
 
 CMD ["uvicorn", "backend.admissions.interfaces.api:app", "--host", "0.0.0.0", "--port", "8000"]

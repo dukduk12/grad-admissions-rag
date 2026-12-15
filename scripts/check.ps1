@@ -18,6 +18,16 @@ if ([int]$parts[2] -ne [int]$parts[5]) { throw 'some chunks lack embeddings' }
 
 $health = Invoke-RestMethod 'http://localhost:8000/health'
 if (-not $health.ok) { throw 'backend health check failed' }
+$dbView = Invoke-RestMethod 'http://localhost:8000/ops/database/overview'
+if (($dbView.by_source | Measure-Object -Property documents -Sum).Sum -ne [int]$parts[0]) { throw 'DB visualization count mismatch' }
+$documents = Invoke-RestMethod 'http://localhost:8000/ops/documents?limit=1'
+if ($documents.total -ne [int]$parts[0] -or $documents.items.Count -ne 1) { throw 'document list API failed' }
+$evaluation = Invoke-RestMethod 'http://localhost:8000/ops/evaluations'
+if ($evaluation.dataset_cases -lt 20 -or -not $evaluation.prompt_versions.Contains($evaluation.active_prompt_version)) { throw 'prompt evaluation API failed' }
+$crawlView = Invoke-RestMethod 'http://localhost:8000/ops/crawl'
+if ($crawlView.sources.Count -ne 3) { throw 'crawl dashboard API failed' }
+$frontend = Invoke-WebRequest 'http://localhost:8501' -UseBasicParsing
+if ($frontend.StatusCode -ne 200) { throw 'frontend unavailable' }
 $metrics = Invoke-RestMethod 'http://localhost:8000/metrics'
 if ($metrics -notmatch 'admissions_ollama_tokens_total' -or $metrics -notmatch 'admissions_documents') { throw 'backend metrics missing' }
 $targets = Invoke-RestMethod 'http://localhost:9090/api/v1/targets'

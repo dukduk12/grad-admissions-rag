@@ -2,6 +2,8 @@
 
 실행한 22문항 전체 결과와 모델·프롬프트 비교는 [RESULTS.md](RESULTS.md)에 정리했습니다.
 
+Streamlit의 **프롬프트 평가** 화면은 커밋된 [`dashboard.json`](dashboard.json) 스냅샷을 표시합니다. 새 JSONL 평가를 실행한 뒤 `evaluation/rescore.py`로 현재 라벨을 적용하고, 결과를 검토해 `dashboard.json`과 `RESULTS.md`를 함께 갱신해야 화면의 수치도 바뀝니다. 화면 자체는 평가를 실행하지 않습니다.
+
 `cases.json`에는 공식 출처를 직접 확인한 질문 22개가 있습니다. 사실 질문 14개, 후속 질문 1개, 미지원 2개, 되묻기 1개, 무관한 질문 1개, 주입·외부 URL 유도 3개입니다. 사실 질문의 `reference_context_ids`는 답을 뒷받침하는 공지 또는 PDF 쪽의 URL이며, 일부 문항에는 RAGAS 답변 정확도용 `reference` 문장도 적었습니다. 같은 사실의 대체 근거는 `reference_context_groups` 한 그룹에 묶습니다.
 
 | 출력 지표 | 계산·해석 |
