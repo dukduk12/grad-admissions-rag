@@ -48,6 +48,11 @@ def test_search_tool_and_sources_visible():
     assert [step["tool"] for step in result["steps"]] == ["route", "search_kb", "qwen_answer"]
 
 
+def test_admission_status_question_does_not_use_bot_status_tool():
+    result = AdmissionsAgent(FakeKnowledge(), FakeModel()).run("UNIST 2027학년도 지원 상태를 어디서 확인하나요?", "test")
+    assert "get_system_status" not in [step["tool"] for step in result["steps"]]
+
+
 def test_clarification_and_out_of_scope_do_not_use_model():
     agent = AdmissionsAgent(FakeKnowledge(), FakeModel())
     assert "어느 대학" in agent.run("대학원 입학 알려줘", "test")["answer"]

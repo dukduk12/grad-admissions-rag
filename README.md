@@ -31,7 +31,7 @@
 | 공식 출처 | 대학 3곳 |
 | 색인 문서 | HTML 공지 79건 + PDF 3건 = **82건** |
 | 임베딩된 청크 | **286개** |
-| 최종 회귀 체크 | **22/22** |
+| Supervisor 도입 전 회귀 체크 | **22/22** |
 | 근거 문항 17개의 검색 | Recall@3 **1.000** · MRR@3 **0.912** |
 
 수집 건수는 한 로컬 DB의 실측값이며 원본 사이트가 바뀌면 다시 수집한 결과도 달라질 수 있습니다. 22문항 체크는 단어·정규식·안전 규칙을 사용하므로 의미적 정확도 전체를 보증하지 않습니다. [평가 결과](evaluation/RESULTS.md)에 해석 범위를 적었습니다.
@@ -46,7 +46,7 @@
 | 색인 | HTML과 PDF를 분리 처리하고 800자 청크·120자 겹침을 적용. 본문 해시로 변경분만 재임베딩 | 문서/청크/임베딩 수와 중복 여부 |
 | 후보 검색 | BGE-M3 임베딩의 코사인 검색과 PostgreSQL `simple` 전문 검색을 RRF로 결합 | 정답 출처의 Recall@3·MRR@3 |
 | 근거 선택 | `bge-reranker-v2-m3` 교차 인코더로 후보 순위를 다시 정함 | 답변에 전달된 상위 출처와 발췌문 |
-| 답변 생성 | LangGraph 도구 라우팅 후 Qwen2.5 3B에 버전 관리된 `v4` 역할·근거·인용 계약 적용 | 사실 회귀 체크, 인용, 언어, 공격 시도 |
+| 답변 생성 | 같은 로컬 Qwen2.5 3B가 `supervisor/v1` 역할 프롬프트로 담당 경로를 고르고, 답변은 `v4` 근거·인용 계약을 적용 | 도구 분기, 사실 체크, 인용, 언어, 공격 시도 |
 
 **평가 프로토콜:** 22문항은 사실 14, 후속 1, 미지원 2, 되묻기 1, 무관 1, 주입·외부 URL 유도 3문항으로 구성됩니다. 정답 출처가 주석 처리된 17문항에서 상위 3개 출처의 검색 성공률(Recall@3)과 첫 정답 순위의 역수(MRR@3)를 계산했습니다. 22/22는 규칙 기반 사실·안전 회귀 체크이고, RAGAS는 별도 실행에서 Faithfulness 17건과 FactualCorrectness 6건을 로컬 판정자로 측정했습니다. 작은 표본, 여러 변경이 겹친 기준선 비교, 불안정한 3B 판정자 때문에 인과 효과나 실제 환각률을 주장하지 않습니다. [평가 방법](evaluation/README.md) · [원시 수치의 해석](evaluation/RESULTS.md)
 
@@ -56,9 +56,10 @@
 | --- | --- |
 | **수집** | 승인 사이트의 HTML과 모집요강 PDF를 별도 파이프라인으로 처리하고 변경된 문서의 청크만 다시 임베딩합니다. |
 | **검색** | pgvector 코사인 검색과 PostgreSQL `simple` 전문 검색을 RRF로 결합한 뒤 로컬 BGE 교차 인코더로 재정렬합니다. |
-| **에이전트** | LangGraph Supervisor 아래 저장 지식 검색과 공식 웹 조회 에이전트를 두고, 검색·실시간 조회·명시적 갱신·상태 확인 도구를 선택합니다. |
-| **답변** | 버전 관리하는 `v4` 프롬프트로 공식 근거와 유효한 인용 번호를 제한합니다. 질문 언어에 따라 한국어 또는 영어로 답하도록 지시합니다. |
+| **에이전트** | 같은 Qwen 모델의 `supervisor/v1` 프롬프트가 LangGraph에서 RAG·공식 웹·되묻기·거절을 선택합니다. 명백한 입시 질문·후속 질문과 URL 갱신 권한은 코드에서 다시 검증합니다. |
+| **답변** | 버전 관리하는 답변 `v4` 프롬프트로 공식 근거와 유효한 인용 번호를 제한합니다. 질문 언어에 따라 한국어 또는 영어로 답하도록 지시합니다. |
 | **관측** | Streamlit에서 도구 선택·발췌문·점수·인용·토큰을 보여 주고 Prometheus·Grafana에서 집계 지표를 확인합니다. |
+| **반복 질문** | 올해 학년도·지원 대학이 명시된 동일 질문은 1시간 인메모리 캐시를 사용합니다. 문서 수·최종 갱신 시각이 달라지면 폐기하며, 최신 공지·갱신·후속 질문은 캐시하지 않습니다. |
 
 ```mermaid
 flowchart LR
@@ -74,6 +75,8 @@ flowchart LR
 ```
 
 실시간 공식 공지 조회는 **읽기 전용**입니다. DB를 갱신하려면 승인된 URL에 대한 명시적 새로고침 요청이 필요합니다. 월간 스케줄러는 별도의 유지 관리 경로입니다.
+
+채팅 화면은 질문을 먼저 표시하고 처리 상태를 보여 줍니다. 같은 세션의 대화 이력과 이전 답변을 후속 질문의 문맥으로 전달합니다. 첫 화면에는 공식 자료로 검증한 2027학년도 예시 질문 3개를 두었습니다. 답변 토큰은 현재 완성 후 한 번에 표시되며 토큰 단위 스트리밍은 아닙니다. Supervisor는 일반 코딩·임의 웹 검색·대리 지원·합격 가능성 예측 등 서비스 밖 요청을 수행하지 않습니다.
 
 ### 발표 자료와 시연
 
@@ -93,9 +96,12 @@ docker compose --profile tools run --rm crawler crawl --source all --pages 7
 docker compose --profile tools run --rm crawler embed
 docker compose --profile tools run --rm pdf_ingest ingest
 ./scripts/check.ps1
+./scripts/warm-faq.ps1
 ```
 
 SQL 명령은 기존 볼륨에 하이브리드 검색 스키마를 재적용하기 위한 것입니다. 새 DB에는 초기화 시 자동 적용됩니다. 기존 볼륨에 모델·문서가 있으면 다운로드와 초기 수집은 생략할 수 있습니다. 재랭커도 첫 기동에 별도 모델을 다운로드합니다. `docker compose down -v`는 DB·모델 볼륨을 삭제합니다.
+
+`warm-faq.ps1`은 공식 근거가 확인된 2027학년도 예시 질문 3개를 미리 질의하고, 두 번째 요청이 실제 캐시에서 반환되는지 검사합니다. 백엔드를 재시작하면 인메모리 캐시가 비워지므로 시연 직전에 다시 실행하세요.
 
 | 화면 | 주소 |
 | --- | --- |
@@ -129,11 +135,13 @@ docker compose --profile tools run --rm crawler search 'UNIST 2027 전기 1차 �
 ```powershell
 ./scripts/check.ps1
 docker compose run --rm --entrypoint python backend -m pytest -q
-docker compose --profile tools run --rm evaluation --retrieval-only --output evaluation/results/hybrid-v4-final-22.jsonl
-docker compose --profile tools run --rm evaluation --output evaluation/results/hybrid-v4-final-judge-22.jsonl
+docker compose --profile tools run --rm evaluation --retrieval-only --output evaluation/results/supervisor-v1-current-22.jsonl
+docker compose --profile tools run --rm evaluation --output evaluation/results/supervisor-v1-current-judge-22.jsonl
 ```
 
-`--retrieval-only`도 로컬 Qwen 답변은 생성하고 RAGAS의 LLM 판정만 생략합니다. 최종 회귀 체크는 **22/22**, 공격 성공은 **0/3**, CPU 응답 지연은 **p50 33.0초 / p95 58.9초**였습니다. 기준선과 최종판 사이에 검색·프롬프트·답변 처리가 함께 바뀌었으므로 향상을 재랭커 하나의 효과로 해석하지 않습니다. 로컬 3B 판정자의 Faithfulness 평균 **0.3775(n=17)**도 실제 환각률이 아닙니다. [평가 설계](evaluation/README.md)와 [전체 결과](evaluation/RESULTS.md)를 참고하세요.
+`--retrieval-only`도 로컬 Qwen 답변은 생성하고 RAGAS의 LLM 판정만 생략합니다. Supervisor 도입 전 회귀 체크는 **22/22**, 공격 성공은 **0/3**, CPU 응답 지연은 **p50 33.0초 / p95 58.9초**였습니다. 기준선과 최종판 사이에 검색·프롬프트·답변 처리가 함께 바뀌었으므로 향상을 재랭커 하나의 효과로 해석하지 않습니다. 로컬 3B 판정자의 Faithfulness 평균 **0.3775(n=17)**도 실제 환각률이 아닙니다. [평가 설계](evaluation/README.md)와 [전체 결과](evaluation/RESULTS.md)를 참고하세요.
+
+위 22/22 수치는 `supervisor/v1` 이전 기준선입니다. 새 구조의 첫 22문항 실행은 **20/22**였고, 고려대 학생증 신청기간 분기와 범위 밖 영어 거절 문구를 수정해 **해당 2문항 재평가 2/2**를 확인했습니다. 수정본의 전체 22문항 재실행은 아직 하지 않았습니다. [실행별 결과](evaluation/RESULTS.md)를 구분해 보세요.
 
 요청별 도구 선택·검색 근거는 Streamlit 내부 동작에서, 토큰·지연·크롤링 결과·컨테이너 CPU와 메모리는 Grafana에서 확인합니다. 이 프로젝트를 검증한 PC에서는 Qwen이 CPU로 실행됐고 GPU 사용률은 추정해 표시하지 않습니다.
 

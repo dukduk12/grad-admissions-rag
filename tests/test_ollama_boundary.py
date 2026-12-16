@@ -12,6 +12,14 @@ def test_versioned_qwen_prompts_load(monkeypatch):
     assert "search_kb" in model.route_prompt
     assert {tool["function"]["name"] for tool in model.tools} == {"search_kb", "refresh_official_page", "get_system_status"}
     assert "doctoral applicants" in model.degree_mapping_prompt
+    assert "SUPERVISOR" in model.supervisor_prompt
+
+
+def test_supervisor_prompt_rejects_invalid_model_json():
+    model = OllamaModel()
+    model._chat = lambda messages, **kwargs: ({"content": "not json"}, {})
+    route, _, _ = model.supervise("Write code", [])
+    assert route == "reject"
 
 
 def test_v4_answer_prompt_lists_only_available_citations(monkeypatch):

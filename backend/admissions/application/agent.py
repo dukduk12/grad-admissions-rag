@@ -95,7 +95,7 @@ class AdmissionsAgent:
         started = time.monotonic()
         if REFRESH.search(question) and URL.search(question):
             tool, args, reason, usage = "refresh_official_page", {"url": URL.search(question).group(0)}, "User explicitly requested a page refresh", {}
-        elif re.search(r"시스템|상태|몇 건|문서 수|토큰|모델 상태|system status|how many documents", question, re.I):
+        elif re.search(r"시스템|봇\s*상태|색인\s*상태|몇\s*건|문서\s*수|토큰|모델\s*상태|system status|how many documents|bot status", question, re.I):
             tool, args, reason, usage = "get_system_status", {}, "User asked for the bot's operational status", {}
         elif SCHOOL.search(question) or asked_year(question) or (history and re.search(r"^(그럼|그러면|what about|how about|and )", question, re.I)):
             tool, args, reason, usage = "search_kb", {"query": question}, "Admission question: search indexed official evidence", {}

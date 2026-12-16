@@ -1,6 +1,8 @@
 """Chat transcript and per-turn agent trace."""
 
 from uuid import uuid4
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import requests
 import streamlit as st
@@ -26,7 +28,9 @@ def render():
         with st.chat_message("assistant"):
             st.text(turn["answer"])
             if turn.get("worker"):
-                st.caption(f"담당 에이전트: {'공식 웹' if turn['worker'] == 'web' else '하이브리드 RAG'}")
+                worker_name = {"web": "공식 웹", "rag": "하이브리드 RAG",
+                               "reject": "범위 제한", "clarify": "질문 확인"}.get(turn["worker"], turn["worker"])
+                st.caption(f"담당 경로: {worker_name}" + (" · 반복 질문 캐시" if turn.get("cache_hit") else ""))
             if turn.get("response_language"):
                 st.caption(f"선택된 답변 언어: {'영어' if turn['response_language'] == 'en' else '한국어'} (질문 기준)")
             if turn.get("sources"):
@@ -61,18 +65,36 @@ def render():
                 if usage:
                     st.caption(f"입력 토큰 {usage.get('prompt_eval_count', 0)} · 출력 토큰 {usage.get('eval_count', 0)}")
 
-    question = st.chat_input("학교·학년도·전형을 넣어 질문해 보세요")
+    suggested_question = None
+    today = datetime.now(ZoneInfo("Asia/Seoul"))
+    admission_year = today.year + (today.month >= 7)
+    if not st.session_state.turns and admission_year == 2027:
+        st.caption("자주 묻는 2027학년도 질문")
+        suggestions = [
+            ("서울대 전기 원서접수", "서울대 2027학년도 대학원 전기 원서접수 기간은 언제인가요?"),
+            ("UNIST 1차 지원 자격", "UNIST 2027학년도 전기 1차 대학원 모집요강의 일반 지원 자격은?"),
+            ("UNIST 2차 원서접수", "UNIST 2027학년도 전기 2차 대학원 원서접수는 언제 시작하고 마감하나요?"),
+        ]
+        for column, (label, value) in zip(st.columns(3), suggestions):
+            if column.button(label, use_container_width=True):
+                suggested_question = value
+    question = st.chat_input("학교·학년도·전형을 넣어 질문해 보세요") or suggested_question
     if question:
         history = []
         for turn in st.session_state.turns[-4:]:
             history.extend([{"role": "user", "content": turn["question"]},
                             {"role": "assistant", "content": turn["answer"]}])
-        with st.spinner("공식 공지를 확인하고 있습니다..."):
+        with st.chat_message("user"):
+            st.write(question)
+        with st.status("Supervisor가 요청을 분류하고 있습니다...", expanded=True) as progress:
+            st.write("공식 근거 검색 또는 최신 공지 조회 후 로컬 Qwen이 답변합니다.")
             try:
                 result = post("/chat", {"question": question, "session_id": st.session_state.session_id,
                                         "history": history}, timeout=300)
                 st.session_state.turns.append({"question": question, **result})
+                progress.update(label="답변 완료", state="complete", expanded=False)
             except requests.RequestException as exc:
                 st.session_state.turns.append({"question": question,
                                                "answer": f"요청 실패: {exc}", "sources": [], "steps": []})
+                progress.update(label="요청 실패", state="error", expanded=False)
         st.rerun()

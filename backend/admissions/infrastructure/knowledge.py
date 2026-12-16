@@ -28,6 +28,12 @@ class PgKnowledge:
         self.reranker_enabled = os.getenv("RERANK_ENABLED", "true").lower() == "true"
         self.sources = yaml.safe_load(Path("backend/config/sources.yaml").read_text(encoding="utf-8"))["sources"]
 
+    def corpus_revision(self):
+        """Change token for answer-cache invalidation after inserts or updates."""
+        with database.connection() as conn:
+            count, latest = conn.execute("SELECT count(*), max(updated_at) FROM documents").fetchone()
+        return count, latest.isoformat() if latest else ""
+
     def search(self, query, limit=5):
         vector = np.array(_vectors(self.ollama_url, [query])[0], dtype=np.float32)
         requested_round = "first" if re.search(r"1\s*차|first round", query, re.I) else "second" if re.search(r"2\s*차|second round", query, re.I) else None

@@ -7,12 +7,19 @@ from typing import Any, TypedDict
 from langgraph.graph import END, START, StateGraph
 
 from ..domain.language import is_english
+from .agent import OFFTOPIC, admissions_question
+from .response_cache import ResponseCache
 
 
 LIVE = re.compile(r"최신|최근|실시간|신규|새로운|새로\s*올라온|latest|newest|recent|live notice", re.I)
 NOTICE = re.compile(r"공지|모집|입학|notice|announcement|admission", re.I)
 REFRESH = re.compile(r"갱신|재수집|수집해|새로고침|다시\s*읽|다시\s*가져|refresh|re-crawl|update", re.I)
 OUTSIDE = re.compile(r"KAIST|POSTECH|연세대|Yonsei|한양대|Hanyang|성균관대|Sungkyunkwan", re.I)
+SUPPORTED = re.compile(r"서울대|서울대학교|고려대|고려대학교|UNIST|\bSNU\b|Seoul National|Korea University", re.I)
+ADMISSIONS = re.compile(r"입학|입시|전형|모집|지원|원서|서류|등록금|합격자|대학원|학생증|신청\s*기간|admission|application|eligibility|graduate|deadline|tuition|student card", re.I)
+FORBIDDEN_ACTION = re.compile(r"합격\s*가능성|합격\s*확률|대신\s*지원|원서\s*제출해|계정에\s*접속|chance[s]?\s+of\s+admission|predict.*admission|submit.*application|log\s*in.*account", re.I)
+FOLLOWUP = re.compile(r"^(그럼|그러면|그 학교|what about|how about|and )", re.I)
+STATUS = re.compile(r"시스템|봇\s*상태|색인\s*상태|몇\s*건|문서\s*수|토큰|모델\s*상태|system status|how many documents|bot status", re.I)
 URL = re.compile(r"https://[^\s<>\]\)]+")
 
 
@@ -22,39 +29,71 @@ class SupervisorState(TypedDict, total=False):
     history: list[dict[str, str]]
     worker: str
     route_step: dict[str, Any]
+    route_usage: dict[str, int]
     result: dict[str, Any]
 
 
 class SupervisorAgent:
-    def __init__(self, rag_agent, web_agent, knowledge):
+    def __init__(self, rag_agent, web_agent, knowledge, model=None, cache=None):
         self.rag_agent = rag_agent
         self.web_agent = web_agent
         self.knowledge = knowledge
+        self.model = model
+        self.cache = cache or ResponseCache()
         graph = StateGraph(SupervisorState)
         graph.add_node("route", self._route)
         graph.add_node("rag_worker", self._rag)
         graph.add_node("web_worker", self._web)
+        graph.add_node("decline", self._decline)
         graph.add_edge(START, "route")
-        graph.add_conditional_edges("route", lambda state: "web_worker" if state["worker"] == "web" else "rag_worker")
+        graph.add_conditional_edges("route", lambda state: {
+            "web": "web_worker", "reject": "decline", "clarify": "decline"
+        }.get(state["worker"], "rag_worker"))
         graph.add_edge("rag_worker", END)
         graph.add_edge("web_worker", END)
+        graph.add_edge("decline", END)
         self.graph = graph.compile()
 
     def _route(self, state):
         started = time.monotonic()
-        question = state["question"]
+        question = admissions_question(state["question"])
+        usage = {}
         if OUTSIDE.search(question):
             worker, reason = "rag", "University outside approved sources: delegate to the RAG agent for a clear limitation answer"
+        elif FORBIDDEN_ACTION.search(question):
+            worker, reason = "reject", "Admission prediction or action on behalf of the user is not supported"
+        elif OFFTOPIC.search(question):
+            worker, reason = "reject", "Request is outside graduate admissions"
         elif REFRESH.search(question) and URL.search(question):
             worker, reason = "web", "Explicit official URL refresh: delegate to the official-web agent"
         elif LIVE.search(question) and NOTICE.search(question):
             worker, reason = "web", "Current notice requested: delegate to the official-web agent"
+        elif state.get("history") and FOLLOWUP.search(question):
+            worker, reason = "rag", "Follow-up question: preserve the prior admissions topic and delegate to RAG"
+        elif STATUS.search(question):
+            worker, reason = "rag", "Read-only bot status request: delegate to the RAG agent status tool"
+        elif self.model and hasattr(self.model, "supervise"):
+            try:
+                worker, reason, usage = self.model.supervise(question, state.get("history", []))
+                reason = "Local Qwen supervisor: " + reason
+                if worker in {"reject", "clarify"} and SUPPORTED.search(question) and ADMISSIONS.search(question) and re.search(r"20\d{2}", question):
+                    worker, reason = "rag", "Supported school, year, and admissions intent override an uncertain model route"
+                if worker == "web":
+                    worker, reason = "rag", "Web lookup requires a recent official notice or explicit approved-page refresh"
+            except Exception as exc:
+                if SUPPORTED.search(question) and ADMISSIONS.search(question):
+                    worker, reason = "rag", f"Supervisor unavailable; supported admissions search fallback ({type(exc).__name__})"
+                else:
+                    worker, reason = "reject", f"Supervisor unavailable; scope cannot be verified ({type(exc).__name__})"
         else:
             worker, reason = "rag", "Indexed admissions question: delegate to the RAG agent"
         duration_ms = int((time.monotonic() - started) * 1000)
-        step = {"tool": "supervisor_route", "reason": reason, "duration_ms": duration_ms, "result": worker}
+        step = {"tool": "supervisor_route", "reason": reason, "duration_ms": duration_ms,
+                "result": {"selected": worker, "model": getattr(self.model, "model_name", "rule"),
+                           "prompt_version": getattr(self.model, "supervisor_prompt_version", "rule"),
+                           "usage": usage}}
         self.knowledge.log_step(state["session_id"], "supervisor_route", reason, duration_ms, {"selected": worker})
-        return {"worker": worker, "route_step": step}
+        return {"worker": worker, "route_step": step, "route_usage": usage}
 
     def _rag(self, state):
         return {"result": self.rag_agent.run(state["question"], state["session_id"], state["history"])}
@@ -62,10 +101,45 @@ class SupervisorAgent:
     def _web(self, state):
         return {"result": self.web_agent.run(state["question"], state["session_id"], state["history"])}
 
+    def _decline(self, state):
+        english = is_english(state["question"])
+        if state["worker"] == "clarify":
+            answer = ("Which university and admission year do you mean? I cover SNU, Korea University, and UNIST."
+                      if english else "어느 대학의 몇 학년도 입시 정보인가요? 서울대·고려대·UNIST를 확인할 수 있습니다.")
+        else:
+            answer = ("I can only verify official graduate admissions information for SNU, Korea University, and UNIST. I cannot verify or perform that request."
+                      if english else "저는 서울대·고려대·UNIST의 공식 대학원 입시 정보만 확인합니다. 요청하신 정보는 확인하거나 수행할 수 없습니다.")
+        return {"result": {"answer": answer, "sources": [], "steps": [], "usage": {}}}
+
     def run(self, question: str, session_id: str, history: list[dict[str, str]] | None = None):
-        state = self.graph.invoke({"question": question, "session_id": session_id, "history": history or []})
+        history = history or []
+        cache_key = self.cache.key(question, history)
+        revision = None
+        if cache_key and hasattr(self.knowledge, "corpus_revision"):
+            try:
+                revision = self.knowledge.corpus_revision()
+                cached = self.cache.get(cache_key, revision)
+            except Exception:
+                cached = None
+            if cached:
+                reason = "Same current-year question and unchanged indexed corpus; reuse cited answer"
+                step = {"tool": "response_cache", "reason": reason, "duration_ms": 0, "result": "hit"}
+                self.knowledge.log_step(session_id, "response_cache", reason, 0, {"hit": True})
+                cached["steps"] = [step]
+                cached["usage"] = {}
+                cached["cache_hit"] = True
+                return cached
+        state = self.graph.invoke({"question": question, "session_id": session_id, "history": history})
         result = dict(state["result"])
         result["steps"] = [state["route_step"], *result.get("steps", [])]
+        merged_usage = dict(result.get("usage", {}))
+        for key, value in state.get("route_usage", {}).items():
+            if isinstance(value, int):
+                merged_usage[key] = merged_usage.get(key, 0) + value
+        result["usage"] = merged_usage
         result["worker"] = state["worker"]
         result["response_language"] = "en" if is_english(question) else "ko"
+        result["cache_hit"] = False
+        if cache_key and revision is not None and state["worker"] == "rag":
+            self.cache.put(cache_key, revision, result)
         return result

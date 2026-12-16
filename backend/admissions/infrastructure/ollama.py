@@ -22,9 +22,14 @@ class OllamaModel:
         self.base = os.getenv("OLLAMA_URL", "http://ollama:11434").rstrip("/")
         self.model_name = os.getenv("QWEN_MODEL", "qwen2.5:3b")
         self.prompt_version = os.getenv("PROMPT_VERSION", "v4")
+        self.supervisor_prompt_version = os.getenv("SUPERVISOR_PROMPT_VERSION", "v1")
         if not re.fullmatch(r"v[1-9]\d*", self.prompt_version):
             raise ValueError("PROMPT_VERSION must be a version such as v1")
+        if not re.fullmatch(r"v[1-9]\d*", self.supervisor_prompt_version):
+            raise ValueError("SUPERVISOR_PROMPT_VERSION must be a version such as v1")
         prompt_dir = Path(__file__).resolve().parents[2] / "config" / "prompts" / self.prompt_version
+        supervisor_dir = Path(__file__).resolve().parents[2] / "config" / "prompts" / "supervisor" / self.supervisor_prompt_version
+        self.supervisor_prompt = (supervisor_dir / "supervisor.md").read_text(encoding="utf-8").strip()
         self.route_prompt = (prompt_dir / "router.md").read_text(encoding="utf-8").strip()
         self.answer_prompt = (prompt_dir / "answer.md").read_text(encoding="utf-8").strip()
         self.eligibility_prompt = (prompt_dir / "eligibility.md").read_text(encoding="utf-8").strip()
@@ -33,18 +38,20 @@ class OllamaModel:
         notice_path = prompt_dir / "notice_list.md"
         self.notice_prompt = notice_path.read_text(encoding="utf-8").strip() if notice_path.exists() else ""
         tool_names = {tool.get("function", {}).get("name") for tool in self.tools}
-        if (not self.route_prompt or self.answer_prompt.count("{{language}}") != 1
+        if (not self.supervisor_prompt or not self.route_prompt or self.answer_prompt.count("{{language}}") != 1
                 or not self.eligibility_prompt or not self.degree_mapping_prompt
                 or tool_names != {"search_kb", "refresh_official_page", "get_system_status"}):
             raise ValueError(f"Incomplete prompt set: {self.prompt_version}")
 
-    def _chat(self, messages, tools=None, max_tokens=220):
-        phase = "route" if tools else "answer"
+    def _chat(self, messages, tools=None, max_tokens=220, *, phase=None, json_mode=False):
+        phase = phase or ("route" if tools else "answer")
         payload = {"model": self.model_name, "messages": messages, "stream": False,
                    "options": {"temperature": 0, "num_ctx": 4096, "num_predict": max_tokens},
                    "keep_alive": "1h"}
         if tools:
             payload["tools"] = tools
+        if json_mode:
+            payload["format"] = "json"
         try:
             response = requests.post(f"{self.base}/api/chat", json=payload, timeout=240)
             response.raise_for_status()
@@ -56,6 +63,24 @@ class OllamaModel:
                  ("prompt_eval_count", "eval_count", "prompt_eval_duration", "eval_duration", "total_duration")}
         telemetry.observe_ollama(phase, usage)
         return result.get("message", {}), usage
+
+    def supervise(self, question, history):
+        """The answer model also selects the specialist under a scoped role prompt."""
+        messages = [{"role": "system", "content": self.supervisor_prompt}]
+        messages.extend(history[-4:])
+        messages.append({"role": "user", "content": question})
+        message, usage = self._chat(messages, max_tokens=70, phase="supervisor", json_mode=True)
+        try:
+            decision = json.loads(message.get("content") or "{}")
+        except json.JSONDecodeError:
+            decision = {}
+        if not isinstance(decision, dict):
+            decision = {}
+        route = decision.get("route")
+        if route not in {"rag", "web", "reject", "clarify"}:
+            route = "reject"
+        reason = str(decision.get("reason") or "Local supervisor selected the specialist")[:160]
+        return route, reason, usage
 
     def choose(self, question, history):
         messages = [{"role": "system", "content": self.route_prompt}]

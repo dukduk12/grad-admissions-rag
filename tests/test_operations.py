@@ -39,4 +39,5 @@ def test_prompt_reader_rejects_path_traversal():
         evaluations.prompt("v3", "../../.env")
     report = evaluations.dashboard()
     assert report["active_prompt_version"] in report["prompt_versions"]
+    assert "SUPERVISOR" in evaluations.prompt(report["supervisor_prompt_version"], "supervisor.md")["content"]
     assert report["dataset_cases"] >= 20

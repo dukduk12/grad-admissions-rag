@@ -15,7 +15,8 @@ def render():
     except requests.RequestException as exc:
         st.error(f"평가 결과 조회 실패: {exc}")
         return
-    st.caption(f"평가 기준일 {report['measured_at']} · {report['dataset_cases']}문항 · 현재 프롬프트 {report['active_prompt_version']}")
+    st.caption(f"평가 기준일 {report['measured_at']} · {report['dataset_cases']}문항 · 답변 {report['active_prompt_version']} · Supervisor {report['supervisor_prompt_version']}")
+    st.info("아래 표는 Supervisor v1 이전에 커밋된 평가 스냅샷입니다. 새 구조의 실행별 결과는 evaluation/RESULTS.md에 기록합니다.")
     rows = []
     for run in report["runs"]:
         rows.append({"실험": run["name"], "모델": run["model"], "프롬프트": run["prompt_version"],
@@ -33,6 +34,14 @@ def render():
     b.metric("FactualCorrectness", judge["factual_correctness_mean"])
     c.metric("Faithfulness", judge["faithfulness_mean"])
     st.warning(judge["interpretation"])
+
+    st.subheader("Supervisor 역할 프롬프트")
+    try:
+        supervisor = get(f"/ops/prompts/{report['supervisor_prompt_version']}/supervisor.md")["content"]
+        st.text_area("RAG · 공식 웹 · 되묻기 · 범위 밖 거절", supervisor, height=230)
+        st.caption("답변과 같은 로컬 Qwen 모델이 이 프롬프트로 담당 경로를 선택합니다. 실제 실행 권한은 코드에서 재검증합니다.")
+    except requests.RequestException as exc:
+        st.error(f"Supervisor 프롬프트 조회 실패: {exc}")
 
     st.subheader("버전별 역할 프롬프트")
     versions = report["prompt_versions"]

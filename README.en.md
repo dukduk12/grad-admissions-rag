@@ -31,7 +31,7 @@ This agent answers questions about graduate admissions at **Seoul National Unive
 | Official sources | 3 university websites |
 | Indexed documents | 79 HTML notices + 3 PDFs = **82** |
 | Embedded chunks | **286** |
-| Final regression checks | **22/22** |
+| Pre-supervisor regression checks | **22/22** |
 | Retrieval on 17 sourced questions | Recall@3 **1.000** · MRR@3 **0.912** |
 
 The counts describe one local database snapshot; a fresh crawl may differ as the source websites change. The regression checks use keywords, regular expressions, and safety rules, so they do not establish full semantic correctness. [Methods and results](evaluation/RESULTS.md).
@@ -46,7 +46,7 @@ The counts describe one local database snapshot; a fresh crawl may differ as the
 | Indexing | Separate HTML/PDF pipelines; 800-character chunks with 120-character overlap; content hashes trigger selective re-embedding | Document, chunk, and vector counts |
 | Candidate retrieval | BGE-M3 cosine similarity and PostgreSQL `simple` full-text search fused with RRF | Source Recall@3 and MRR@3 |
 | Evidence ordering | Local `bge-reranker-v2-m3` cross-encoder reorders candidates | Excerpts and final source ranks |
-| Answer generation | LangGraph tool routing followed by Qwen2.5 3B under versioned `v4` role, evidence, and citation instructions | Fact checks, citations, language, attack probes |
+| Answer generation | The same local Qwen2.5 3B model selects a specialist under `supervisor/v1`; answers use the `v4` evidence and citation contract | Routing, fact checks, citations, language, attack probes |
 
 **Evaluation protocol:** The 22 cases comprise 14 factual, 1 follow-up, 2 unsupported, 1 clarification, 1 out-of-scope, and 3 injection/external-URL probes. Seventeen cases have annotated answer sources: Recall@3 measures whether an acceptable source reaches the top three, and MRR@3 averages the reciprocal rank of the first acceptable source. The 22/22 result is a rule-based fact/safety regression check. A separate RAGAS run judged Faithfulness on 17 cases and FactualCorrectness on 6 using local Qwen. This small set, simultaneous baseline changes, and an unstable 3B judge do not support a causal claim or an empirical hallucination rate. [Metric definitions](evaluation/README.md) · [Results and validity](evaluation/RESULTS.md)
 
@@ -56,9 +56,10 @@ The counts describe one local database snapshot; a fresh crawl may differ as the
 | --- | --- |
 | **Collection** | Polite, allowlisted HTML crawling plus a separate PDF pipeline; changed documents are upserted and only changed chunks are embedded. |
 | **Retrieval** | pgvector cosine search + PostgreSQL `simple` full-text search → reciprocal rank fusion → local BGE cross-encoder reranking. |
-| **Agent** | A LangGraph supervisor routes to a knowledge-base agent or an official-web agent. Four selectable tools cover stored search, live official notices, explicit page refresh, and read-only system status. |
-| **Answer** | Versioned `v4` prompts constrain Qwen to numbered official excerpts and valid citations. The question controls Korean/English response language. |
+| **Agent** | The same Qwen model uses the versioned `supervisor/v1` role prompt to choose RAG, official web, clarification, or refusal in LangGraph. Code validates obvious admissions/follow-up routes and refresh authorization. |
+| **Answer** | Versioned answer prompt `v4` constrains Qwen to numbered official excerpts and valid citations. The question controls Korean/English response language. |
 | **Observability** | Streamlit exposes tool choices, retrieved excerpts, scores, citations, and token counts. Prometheus and Grafana show aggregate token, latency, crawl, and container metrics. |
+| **Repeat questions** | An in-memory one-hour cache serves identical current-admission-year questions about a supported university. A corpus change invalidates it; recent notices, refreshes, and follow-ups bypass it. |
 
 ```mermaid
 flowchart LR
@@ -74,6 +75,8 @@ flowchart LR
 ```
 
 **Live lookup is read-only.** Only an explicit, approved-page refresh updates the database. The monthly scheduler is a separate maintenance path.
+
+The chat displays the submitted question before processing and keeps the session transcript visible. Both prior user and assistant turns are passed to follow-up questions. Three source-checked 2027 example questions are clickable on the empty chat. The answer currently appears when generation finishes; token-by-token streaming is not implemented. The supervisor declines coding, arbitrary web search, application submission, admission-chance prediction, and other requests outside this service.
 
 ### Presentation and live demo
 
@@ -93,9 +96,12 @@ docker compose --profile tools run --rm crawler crawl --source all --pages 7
 docker compose --profile tools run --rm crawler embed
 docker compose --profile tools run --rm pdf_ingest ingest
 ./scripts/check.ps1
+./scripts/warm-faq.ps1
 ```
 
 The SQL command reapplies the hybrid-search schema to existing volumes; a new database runs it during initialization. Existing model and data volumes let you skip the pulls and initial ingestion. The first reranker startup downloads its separate model. Keep the database and model volumes when stopping the stack; `docker compose down -v` removes them.
+
+`warm-faq.ps1` asks three source-checked 2027 questions in advance and verifies that each second request is served from cache. The in-memory cache is cleared when the backend restarts, so run the script again before a demo.
 
 | Local UI | URL |
 | --- | --- |
@@ -129,11 +135,13 @@ Re-running the same URL should report `unchanged`; it cannot produce `inserted` 
 ```powershell
 ./scripts/check.ps1
 docker compose run --rm --entrypoint python backend -m pytest -q
-docker compose --profile tools run --rm evaluation --retrieval-only --output evaluation/results/hybrid-v4-final-22.jsonl
-docker compose --profile tools run --rm evaluation --output evaluation/results/hybrid-v4-final-judge-22.jsonl
+docker compose --profile tools run --rm evaluation --retrieval-only --output evaluation/results/supervisor-v1-current-22.jsonl
+docker compose --profile tools run --rm evaluation --output evaluation/results/supervisor-v1-current-judge-22.jsonl
 ```
 
-`--retrieval-only` still generates every answer with local Qwen; it skips only the LLM-based RAGAS judge. The final run passed **22/22** regression checks and **0/3** attack probes. CPU response latency was **33.0 s p50 / 58.9 s p95**. Search, prompts, and answer handling changed together between the baseline and final run, so the improvement cannot be attributed to reranking alone. The local 3B judge's mean Faithfulness (**0.3775**, n=17) is unstable and must not be read as a measured hallucination rate. See [evaluation design](evaluation/README.md) and [full results](evaluation/RESULTS.md).
+`--retrieval-only` still generates every answer with local Qwen; it skips only the LLM-based RAGAS judge. The pre-supervisor run passed **22/22** regression checks and **0/3** attack probes. CPU response latency was **33.0 s p50 / 58.9 s p95**. Search, prompts, and answer handling changed together between the baseline and final run, so the improvement cannot be attributed to reranking alone. The local 3B judge's mean Faithfulness (**0.3775**, n=17) is unstable and must not be read as a measured hallucination rate. See [evaluation design](evaluation/README.md) and [full results](evaluation/RESULTS.md).
+
+The earlier 22/22 figures precede `supervisor/v1`. The first 22-case run with the new supervisor passed **20/22**. After fixing a Korea University student-card route and the English out-of-scope wording, the two failed cases passed **2/2** on recheck. A complete 22-case run of the patched version has not yet been performed. See the [run-by-run results](evaluation/RESULTS.md).
 
 ### Repository map and limits
 

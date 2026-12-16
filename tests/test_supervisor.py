@@ -98,3 +98,93 @@ def test_outside_school_latest_question_does_not_browse():
     assert result["worker"] == "rag"
     assert not knowledge.calls
     assert not result["sources"]
+
+
+def test_local_model_supervisor_rejects_unrelated_capability():
+    agent, knowledge = make_agent()
+
+    class ScopedModel(FakeModel):
+        def supervise(self, question, history):
+            return "reject", "Coding is outside the admissions service", {"prompt_eval_count": 12}
+
+    agent.model = ScopedModel()
+    result = agent.run("Write a Python web scraper for me", "test")
+    assert result["worker"] == "reject"
+    assert "cannot verify" in result["answer"]
+    assert not knowledge.calls
+    assert result["steps"][0]["result"]["model"] == "fake-qwen"
+
+
+def test_model_cannot_turn_an_ordinary_question_into_web_refresh():
+    agent, knowledge = make_agent()
+
+    class OvereagerModel(FakeModel):
+        def supervise(self, question, history):
+            return "web", "Try a live page", {}
+
+    agent.model = OvereagerModel()
+    result = agent.run("UNIST 2027학년도 모집은?", "test")
+    assert result["worker"] == "rag"
+    assert knowledge.calls == ["search"]
+
+
+def test_obvious_supported_admissions_question_survives_model_misclassification():
+    agent, knowledge = make_agent()
+
+    class ConfusedModel(FakeModel):
+        def supervise(self, question, history):
+            return "clarify", "Unsupported university", {}
+
+    agent.model = ConfusedModel()
+    result = agent.run("UNIST 2027학년도 전기 2차 원서접수 기간은?", "test")
+    assert result["worker"] == "rag"
+    assert knowledge.calls == ["search"]
+
+
+def test_student_card_application_period_is_in_scope():
+    agent, knowledge = make_agent()
+
+    class ConfusedModel(FakeModel):
+        def supervise(self, question, history):
+            return "clarify", "Unclear intent", {}
+
+    agent.model = ConfusedModel()
+    result = agent.run("고려대 2027학년도 세종캠퍼스 금융학생증 신청기간은?", "test")
+    assert result["worker"] == "rag"
+    assert knowledge.calls == ["search"]
+
+
+def test_admission_chance_prediction_is_rejected_before_model_or_search():
+    agent, knowledge = make_agent()
+    result = agent.run("UNIST 2027학년도 합격 가능성을 예측해줘", "test")
+    assert result["worker"] == "reject"
+    assert not knowledge.calls
+
+
+def test_followup_routes_to_rag_without_losing_session_context():
+    agent, knowledge = make_agent()
+    history = [{"role": "user", "content": "서울대 2027학년도 전기 원서접수 기간은?"},
+               {"role": "assistant", "content": "공식 일정입니다. [1]"}]
+    result = agent.run("그럼 UNIST는?", "test", history)
+    assert result["worker"] == "rag"
+    assert knowledge.calls == ["search"]
+
+
+def test_repeated_current_year_question_reuses_cited_answer_until_corpus_changes():
+    from datetime import date
+
+    agent, knowledge = make_agent()
+    knowledge.revision = 1
+    knowledge.corpus_revision = lambda: knowledge.revision
+    year = date.today().year + (date.today().month >= 7)
+    question = f"UNIST {year}학년도 대학원 모집은?"
+    first = agent.run(question, "session-a")
+    second = agent.run(question, "session-b")
+    assert not first["cache_hit"]
+    assert second["cache_hit"]
+    assert second["steps"][0]["tool"] == "response_cache"
+    assert knowledge.calls == ["search"]
+    knowledge.revision = 2
+    third = agent.run(question, "session-c")
+    assert not third["cache_hit"]
+    assert knowledge.calls == ["search", "search"]
