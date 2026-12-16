@@ -56,7 +56,7 @@ The counts describe one local database snapshot; a fresh crawl may differ as the
 | --- | --- |
 | **Collection** | Polite, allowlisted HTML crawling plus a separate PDF pipeline; changed documents are upserted and only changed chunks are embedded. |
 | **Retrieval** | pgvector cosine search + PostgreSQL `simple` full-text search → reciprocal rank fusion → local BGE cross-encoder reranking. |
-| **Agent** | The same Qwen model uses the versioned `supervisor/v1` role prompt to choose RAG, official web, clarification, or refusal in LangGraph. Code validates obvious admissions/follow-up routes and refresh authorization. |
+| **Agent** | The same Qwen model uses the versioned `supervisor/v1` role prompt to choose RAG, official web, clarification, or refusal in LangGraph. A refusal is not overridden by search; code corrects an obvious admissions clarification error and validates refresh authorization. |
 | **Answer** | Versioned answer prompt `v4` constrains Qwen to numbered official excerpts and valid citations. The question controls Korean/English response language. |
 | **Observability** | Streamlit exposes tool choices, retrieved excerpts, scores, citations, and token counts. Prometheus and Grafana show aggregate token, latency, crawl, and container metrics. |
 | **Repeat questions** | An in-memory one-hour cache serves identical current-admission-year questions about a supported university. A corpus change invalidates it; recent notices, refreshes, and follow-ups bypass it. |

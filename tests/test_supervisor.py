@@ -95,9 +95,22 @@ def test_recent_year_rule_question_stays_with_rag():
 def test_outside_school_latest_question_does_not_browse():
     agent, knowledge = make_agent()
     result = agent.run("KAIST 최신 대학원 입학 공지?", "test")
-    assert result["worker"] == "rag"
+    assert result["worker"] == "reject"
     assert not knowledge.calls
     assert not result["sources"]
+
+
+def test_supervisor_rejection_is_not_overridden_by_school_keywords():
+    agent, knowledge = make_agent()
+
+    class RejectingModel(FakeModel):
+        def supervise(self, question, history):
+            return "reject", "This service cannot perform the requested action", {}
+
+    agent.model = RejectingModel()
+    result = agent.run("UNIST 2027학년도 관련 작업을 대신 해줘", "test")
+    assert result["worker"] == "reject"
+    assert not knowledge.calls
 
 
 def test_local_model_supervisor_rejects_unrelated_capability():

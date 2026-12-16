@@ -59,7 +59,7 @@ class SupervisorAgent:
         question = admissions_question(state["question"])
         usage = {}
         if OUTSIDE.search(question):
-            worker, reason = "rag", "University outside approved sources: delegate to the RAG agent for a clear limitation answer"
+            worker, reason = "reject", "University outside the three approved admissions sources"
         elif FORBIDDEN_ACTION.search(question):
             worker, reason = "reject", "Admission prediction or action on behalf of the user is not supported"
         elif OFFTOPIC.search(question):
@@ -76,7 +76,7 @@ class SupervisorAgent:
             try:
                 worker, reason, usage = self.model.supervise(question, state.get("history", []))
                 reason = "Local Qwen supervisor: " + reason
-                if worker in {"reject", "clarify"} and SUPPORTED.search(question) and ADMISSIONS.search(question) and re.search(r"20\d{2}", question):
+                if worker == "clarify" and SUPPORTED.search(question) and ADMISSIONS.search(question) and re.search(r"20\d{2}", question):
                     worker, reason = "rag", "Supported school, year, and admissions intent override an uncertain model route"
                 if worker == "web":
                     worker, reason = "rag", "Web lookup requires a recent official notice or explicit approved-page refresh"
