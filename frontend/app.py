@@ -3,7 +3,7 @@
 import streamlit as st
 
 from frontend.api_client import get
-from frontend.pages import chat, crawl, database, prompts
+from frontend.views import chat, crawl, database, prompts
 
 
 st.set_page_config(page_title="대학원 입시 도우미", page_icon="🎓", layout="wide")
