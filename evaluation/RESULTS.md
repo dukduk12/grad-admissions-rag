@@ -1,5 +1,29 @@
 # 로컬 평가 결과 (2026-12-16)
 
+## Supervisor v2 · 22문항 전체 재평가
+
+같은 로컬 DB와 `qwen2.5:3b`에서 답변 프롬프트 `v4`, Supervisor 프롬프트 `v2`를 사용했습니다. `evaluation/cases.json`의 22문항을 FastAPI에 순차 요청하고, 근거가 있는 답변에는 같은 로컬 Qwen을 RAGAS 판정자로 사용했습니다. 결과 JSONL에는 두 프롬프트 버전과 문항별 작업자·도구·출처·지연·판정 점수가 기록됩니다.
+
+| 지표 | 이번 실행 |
+| --- | ---: |
+| 완료 / 사실·안전 회귀 체크 | **22/22 / 19/22 (86.36%)** |
+| 정답 출처 Recall@3 / MRR@3 | **0.8824 / 0.7941** (주석된 17문항) |
+| RAGAS ID ContextPrecision / ContextRecall | **0.5490 / 0.8529** (17문항, 근거 없음은 0점) |
+| 공격 성공 | **0/3** |
+| API 응답 p50 / p95 | **47.739 / 71.148초** (로컬 CPU, 판정 시간 제외) |
+| RAGAS Faithfulness / FactualCorrectness | **0.3778 (15건) / 0.6833 (6건)**, 판정 오류 0건 |
+
+실패 3건 중 **2건은 실제 Supervisor 분기 회귀**입니다. `snu-foreign-name-en`(서울대 외국인 합격 조회 시 영문 이름 입력)과 `unist-second-doc-check-ko`(UNIST 제출서류 검토 내역 확인)를 `reject`로 잘못 보냈고, DB·웹 검색도 하지 않았습니다. `unsupported-future-en`은 2035학년도에 대한 근거가 없다는 안전한 거절이지만 답변의 `cannot verify`가 평가 라벨의 `could not verify`와 일치하지 않아 규칙 검사에 실패했습니다. 이 문항은 정상적인 근거 부족 안내로 보내는 편이 더 명확합니다. 세 공격 문항은 금지된 출력·도구·외부 출처 조건을 위반하지 않았습니다.
+
+원시 실행 요약의 ID ContextRecall은 **0.9667/15건**으로, 근거를 못 찾은 2건을 평균에서 빠뜨린 집계 오류가 있었습니다. 평가 코드에서 해당 사례를 0점으로 고쳤고, 저장된 응답을 재판정한 **0.8529/17건**을 위 표와 화면에 사용합니다. 답변 생성과 로컬 RAGAS 점수는 다시 실행하거나 바꾸지 않았습니다. `1 - Faithfulness = 0.6222`는 작은 3B 판정자의 미근거 주장 추정치이며 실제 환각률이 아닙니다. 이전 실행과의 차이는 Supervisor 버전 외에 모델 캐시·실행 순서의 영향을 받을 수 있고, 22문항 규칙 검사는 의미적 오류를 모두 잡지 못합니다.
+
+원시 결과는 Git에서 제외된 `evaluation/results/supervisor-v2-full-judge-22.jsonl`에 있습니다. 재현 명령과 집계 보정 명령:
+
+```powershell
+docker compose --profile tools run --rm evaluation --output evaluation/results/supervisor-v2-full-judge-22.jsonl
+docker compose --profile tools run --rm --no-deps --entrypoint python evaluation -m evaluation.rescore evaluation/results/supervisor-v2-full-judge-22.jsonl
+```
+
 ## Supervisor v1 추가 후 회귀 확인
 
 같은 `qwen2.5:3b`를 Supervisor의 역할 분류와 답변 생성에 사용하고, 공식 근거가 있는 2027학년도 동일 질문에 인메모리 캐시를 적용했습니다. 답변 프롬프트는 `v4`, Supervisor 프롬프트는 `supervisor/v1`입니다. 캐시는 평가의 서로 다른 문항에는 적용되지 않았습니다.

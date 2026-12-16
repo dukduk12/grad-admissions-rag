@@ -204,6 +204,7 @@ class PgKnowledge:
         data["embedding_model"] = EMBEDDING_MODEL
         data["generation_model"] = os.getenv("QWEN_MODEL", "qwen2.5:3b")
         data["prompt_version"] = os.getenv("PROMPT_VERSION", "v4")
+        data["supervisor_prompt_version"] = os.getenv("SUPERVISOR_PROMPT_VERSION", "v2")
         data["retrieval"] = "pgvector + PostgreSQL FTS + RRF"
         data["reranker_model"] = "BAAI/bge-reranker-v2-m3" if self.reranker_enabled else None
         try:

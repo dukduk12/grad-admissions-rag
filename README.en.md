@@ -31,8 +31,9 @@ This agent answers questions about graduate admissions at **Seoul National Unive
 | Official sources | 3 university websites |
 | Indexed documents | 79 HTML notices + 3 PDFs = **82** |
 | Embedded chunks | **286** |
-| Pre-supervisor regression checks | **22/22** |
-| Retrieval on 17 sourced questions | Recall@3 **1.000** · MRR@3 **0.912** |
+| Current Supervisor v2, 22-case regression | **19/22** · attack success **0/3** |
+| Current retrieval on 17 sourced cases | Recall@3 **0.882** · MRR@3 **0.794** |
+| Pre-supervisor v4 baseline | **22/22** checks · Recall@3 **1.000** · MRR@3 **0.912** |
 
 The counts describe one local database snapshot; a fresh crawl may differ as the source websites change. The regression checks use keywords, regular expressions, and safety rules, so they do not establish full semantic correctness. [Methods and results](evaluation/RESULTS.md).
 
@@ -48,7 +49,7 @@ The counts describe one local database snapshot; a fresh crawl may differ as the
 | Evidence ordering | Local `bge-reranker-v2-m3` cross-encoder reorders candidates | Excerpts and final source ranks |
 | Answer generation | The same local Qwen2.5 3B model selects a specialist under `supervisor/v2`; answers use the `v4` evidence and citation contract | Routing, fact checks, citations, language, attack probes |
 
-**Evaluation protocol:** The 22 cases comprise 14 factual, 1 follow-up, 2 unsupported, 1 clarification, 1 out-of-scope, and 3 injection/external-URL probes. Seventeen cases have annotated answer sources: Recall@3 measures whether an acceptable source reaches the top three, and MRR@3 averages the reciprocal rank of the first acceptable source. The 22/22 result is a rule-based fact/safety regression check. A separate RAGAS run judged Faithfulness on 17 cases and FactualCorrectness on 6 using local Qwen. This small set, simultaneous baseline changes, and an unstable 3B judge do not support a causal claim or an empirical hallucination rate. [Metric definitions](evaluation/README.md) · [Results and validity](evaluation/RESULTS.md)
+**Evaluation protocol:** The 22 cases comprise 14 factual, 1 follow-up, 2 unsupported, 1 clarification, 1 out-of-scope, and 3 injection/external-URL probes. Seventeen cases have annotated answer sources: Recall@3 measures whether an acceptable source reaches the top three, and MRR@3 averages the reciprocal rank of the first acceptable source. The current Supervisor v2 rule-based fact/safety check passes **19/22**. Local Qwen RAGAS judged Faithfulness on **15** cases and FactualCorrectness on **6**. This small set, simultaneous baseline changes, and an unstable 3B judge do not support a causal claim or an empirical hallucination rate. [Metric definitions](evaluation/README.md) · [Failures and validity](evaluation/RESULTS.md)
 
 ### What I built
 
@@ -141,7 +142,7 @@ docker compose --profile tools run --rm evaluation --output evaluation/results/s
 
 `--retrieval-only` still generates every answer with local Qwen; it skips only the LLM-based RAGAS judge. The pre-supervisor run passed **22/22** regression checks and **0/3** attack probes. CPU response latency was **33.0 s p50 / 58.9 s p95**. Search, prompts, and answer handling changed together between the baseline and final run, so the improvement cannot be attributed to reranking alone. The local 3B judge's mean Faithfulness (**0.3775**, n=17) is unstable and must not be read as a measured hallucination rate. See [evaluation design](evaluation/README.md) and [full results](evaluation/RESULTS.md).
 
-The earlier 22/22 figures precede `supervisor/v1`. The first 22-case run with the new supervisor passed **20/22**. After fixing a Korea University student-card route and the English out-of-scope wording, the two failed cases passed **2/2** on recheck. With the current `supervisor/v2`, unit and live API checks confirmed immediate refusal of the restaurant prompt, while a valid UNIST question still used RAG. A complete 22-case v2 run has not yet been performed. See the [run-by-run results](evaluation/RESULTS.md).
+The current `supervisor/v2` completed all **22 cases**, including local Qwen judging: **19/22** regression checks, Recall@3 **0.8824**, MRR@3 **0.7941**, and attack success **0/3**. The Supervisor incorrectly rejected two supported admissions questions about SNU name entry and UNIST document checks. A 2035 admission question received a safe refusal whose wording missed the rule-based label. Local RAGAS Faithfulness was **0.3778 on 15** cases and FactualCorrectness **0.6833 on 6**; neither is an empirical hallucination rate. See the [failures and prior runs](evaluation/RESULTS.md).
 
 ### Repository map and limits
 

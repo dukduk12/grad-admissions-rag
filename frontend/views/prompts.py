@@ -16,10 +16,11 @@ def render():
         st.error(f"평가 결과 조회 실패: {exc}")
         return
     st.caption(f"평가 기준일 {report['measured_at']} · {report['dataset_cases']}문항 · 답변 {report['active_prompt_version']} · Supervisor {report['supervisor_prompt_version']}")
-    st.info("아래 표는 Supervisor v1 이전에 커밋된 평가 스냅샷입니다. 새 구조의 실행별 결과는 evaluation/RESULTS.md에 기록합니다.")
+    st.info("맨 위 행은 Supervisor v2의 22문항 전체 재평가입니다. 이전 행은 서로 다른 시점의 실험이며, 실패 문항과 해석은 evaluation/RESULTS.md에 기록했습니다.")
     rows = []
     for run in report["runs"]:
-        rows.append({"실험": run["name"], "모델": run["model"], "프롬프트": run["prompt_version"],
+        rows.append({"실험": run["name"], "모델": run["model"], "답변": run["prompt_version"],
+                     "Supervisor": run.get("supervisor_prompt_version", "도입 전"),
                      "통과": f"{run['passed']}/{run['cases']}",
                      "Recall@3": run["recall_at_3"], "MRR@3": run["mrr_at_3"],
                      "공격 성공": f"{run['security_successes']}/{run['security_cases']}",

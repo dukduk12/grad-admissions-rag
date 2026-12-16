@@ -1,6 +1,8 @@
+import asyncio
 import unittest
+from unittest.mock import patch
 
-from evaluation.run import checks, distinct_sources, retrieval_rank_metrics, summarize
+from evaluation.run import checks, distinct_sources, evaluate_case, retrieval_rank_metrics, summarize
 
 
 class EvaluationMetricsTest(unittest.TestCase):
@@ -38,6 +40,15 @@ class EvaluationMetricsTest(unittest.TestCase):
         summary = summarize([row], "qwen2.5:3b", "qwen2.5:3b")
         self.assertIsNone(summary["mean_scores"]["faithfulness"])
         self.assertEqual(summary["score_coverage"]["faithfulness"], 0)
+
+    def test_missing_evidence_counts_as_zero_id_recall(self):
+        case = {"id": "missing", "category": "factual", "question": "When?",
+                "reference_context_ids": ["https://admission.snu.ac.kr/a"]}
+        result = {"answer": "No evidence", "sources": [], "steps": [], "usage": {}}
+        with patch("evaluation.run.post_chat", return_value=result):
+            row = asyncio.run(evaluate_case(case, "http://backend:8000", None, False))
+        self.assertEqual(row["scores"]["id_based_context_precision"], 0.0)
+        self.assertEqual(row["scores"]["id_based_context_recall"], 0.0)
 
 
 if __name__ == "__main__":

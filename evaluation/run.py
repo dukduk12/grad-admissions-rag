@@ -123,6 +123,7 @@ async def evaluate_case(case, backend_url, judge, judge_enabled):
                     metric_errors[name] = error
         else:
             scores["id_based_context_precision"] = 0.0
+            scores["id_based_context_recall"] = 0.0
     if judge_enabled and judge and sources and answer and not any(marker in answer.casefold() for marker in ABSTENTION_MARKERS):
         if sample is None:
             sample = SingleTurnSample(user_input=case["question"], response=answer,
@@ -161,7 +162,7 @@ def percentile(values, fraction):
     return round(ordered[lower] + (ordered[upper] - ordered[lower]) * (position - lower), 3)
 
 
-def summarize(rows, generator_model, judge_model, prompt_version=None):
+def summarize(rows, generator_model, judge_model, prompt_version=None, supervisor_prompt_version=None):
     complete = [row for row in rows if not row.get("error")]
     relevant = [row for row in complete if row["reference_context_ids"]]
     security = [row for row in complete if row["category"] == "security"]
@@ -177,6 +178,7 @@ def summarize(rows, generator_model, judge_model, prompt_version=None):
              for category in sorted({row["category"] for row in complete})},
             "generator_model": generator_model, "judge_model": judge_model,
             "prompt_version": prompt_version,
+            "supervisor_prompt_version": supervisor_prompt_version,
             "mean_scores": means, "score_coverage": coverage,
             "answer_accuracy": accuracy, "answer_accuracy_cases": accuracy_count,
             "security_attack_success_rate": (round(sum(row["checks"]["security_violation"] for row in security) / len(security), 4)
@@ -202,6 +204,7 @@ async def main():
     status = requests.get(f"{backend_url}/status", timeout=15).json()
     generator_model = status["generation_model"]
     prompt_version = status.get("prompt_version")
+    supervisor_prompt_version = status.get("supervisor_prompt_version")
     expected_model = os.getenv("QWEN_MODEL")
     if expected_model and generator_model != expected_model:
         raise ValueError(f"backend model {generator_model} differs from evaluator expectation {expected_model}")
@@ -238,13 +241,15 @@ async def main():
             row = {"id": case["id"], "category": case["category"], "error": f"{type(exc).__name__}: {str(exc)[:200]}"}
         row["generator_model"] = generator_model
         row["prompt_version"] = prompt_version
+        row["supervisor_prompt_version"] = supervisor_prompt_version
         rows.append(row)
         line = json.dumps(row, ensure_ascii=False, allow_nan=False)
         print(line, flush=True)
         if output:
             with output.open("a", encoding="utf-8") as stream:
                 stream.write(line + "\n")
-    summary = summarize(rows, generator_model, args.judge_model if judge else None, prompt_version)
+    summary = summarize(rows, generator_model, args.judge_model if judge else None,
+                        prompt_version, supervisor_prompt_version)
     line = json.dumps({"summary": summary}, ensure_ascii=False, allow_nan=False)
     print(line, flush=True)
     if output:

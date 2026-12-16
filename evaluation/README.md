@@ -10,7 +10,7 @@ Streamlit의 **프롬프트 평가** 화면은 커밋된 [`dashboard.json`](dash
 | --- | --- |
 | `recall_at_3` | 실제 답변에 전달된 상위 3개 고유 출처가 정답 사실 그룹을 충족한 비율. 한 그룹의 공지·PDF는 대체 근거입니다. 기준 출처가 없는 질문은 제외. |
 | `mrr_at_3` | 첫 정답 출처의 순위 역수. 상위 3개에 없으면 0. |
-| `id_based_context_precision`, `id_based_context_recall` | RAGAS의 LLM 없는 ID 비교 지표. 각 주석 ID를 개별 문서로 셉니다. 대체 근거가 2개면 한 문서만 검색해도 ID recall은 0.5입니다. |
+| `id_based_context_precision`, `id_based_context_recall` | RAGAS의 LLM 없는 ID 비교 지표. 각 주석 ID를 개별 문서로 셉니다. 대체 근거가 2개면 한 문서만 검색해도 ID recall은 0.5입니다. 정답 출처가 주석된 문항에서 검색 근거가 0건이면 두 지표 모두 0으로 집계합니다. |
 | `answer_accuracy` | 문항별 필수 사실 단어·정규식·금지 문구·출처/도구 기대를 코드로 검사한 통과율. 의미적 정확도 전체를 보증하지 않습니다. |
 | `factual_correctness` | `reference`가 있는 답변만 로컬 Qwen judge가 참고 답변과 비교한 RAGAS 지표. |
 | `faithfulness` | 로컬 Qwen judge가 답변 주장과 검색 원문을 비교한 RAGAS 지표. |

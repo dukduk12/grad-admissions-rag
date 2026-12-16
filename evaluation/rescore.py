@@ -46,7 +46,7 @@ def main():
         original_summary = next((json.loads(line)["summary"] for line in path.read_text(encoding="utf-8").splitlines()
                                  if "summary" in json.loads(line)), {})
         summary = summarize(rows, original_summary.get("generator_model"), original_summary.get("judge_model"),
-                            original_summary.get("prompt_version"))
+                            original_summary.get("prompt_version"), original_summary.get("supervisor_prompt_version"))
         print(json.dumps({"file": str(path), "summary": summary}, ensure_ascii=False))
 
 
