@@ -9,8 +9,8 @@ from frontend.api_client import post
 
 
 def render():
-    st.title("공식 입시 정보 채팅")
-    st.caption("서울대 · 고려대 · UNIST 공식 공지 기반 · 로컬 Qwen")
+    st.title("대학원 입시 도우미")
+    st.caption("서울대 · 고려대 · UNIST 공식 공지를 바탕으로 질문에 답합니다. 답변의 출처와 내부 동작도 확인할 수 있습니다.")
     if "session_id" not in st.session_state:
         st.session_state.session_id = str(uuid4())
     if "turns" not in st.session_state:
