@@ -15,11 +15,31 @@ def test_versioned_qwen_prompts_load(monkeypatch):
     assert "SUPERVISOR" in model.supervisor_prompt
 
 
-def test_active_supervisor_prompt_keeps_restaurant_request_out_of_scope(monkeypatch):
+def test_active_supervisor_prompt_sets_scope_and_language_policy(monkeypatch):
     monkeypatch.delenv("SUPERVISOR_PROMPT_VERSION", raising=False)
     model = OllamaModel()
-    assert model.supervisor_prompt_version == "v2"
+    assert model.supervisor_prompt_version == "v3"
     assert "강남역 맛집" in model.supervisor_prompt
+    assert "Korean and English only" in model.supervisor_prompt
+
+
+@pytest.mark.parametrize("question,language", [
+    ("UNIST 2027학년도 전기 대학원 원서접수는 언제인가요 application?", "Korean"),
+    ("서울대 2027 spring graduate application deadline은 언제인가요?", "English"),
+])
+def test_mixed_question_language_reaches_answer_prompt(question, language):
+    model = OllamaModel()
+    captured = {}
+
+    def fake_chat(messages, tools=None, max_tokens=220, **kwargs):
+        captured["system"] = messages[0]["content"]
+        return {"content": "Answer [1]"}, {}
+
+    model._chat = fake_chat
+    evidence = [Evidence(source="unist", title="Admissions", url="https://adm-g.unist.ac.kr/example",
+                         snippet="2027학년도 모집 공지", score=0.9)]
+    model.answer(question, [], evidence)
+    assert f"The final answer MUST be in {language}." in captured["system"]
 
 
 def test_supervisor_prompt_rejects_invalid_model_json():

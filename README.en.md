@@ -31,8 +31,8 @@ This agent answers questions about graduate admissions at **Seoul National Unive
 | Official sources | 3 university websites |
 | Indexed documents | 79 HTML notices + 3 PDFs = **82** |
 | Embedded chunks | **286** |
-| Current Supervisor v2, 22-case regression | **19/22** · attack success **0/3** |
-| Current retrieval on 17 sourced cases | Recall@3 **0.882** · MRR@3 **0.794** |
+| Latest full evaluation · Supervisor v2 | **19/22** · attack success **0/3** |
+| v2 retrieval on 17 sourced cases | Recall@3 **0.882** · MRR@3 **0.794** |
 | Pre-supervisor v4 baseline | **22/22** checks · Recall@3 **1.000** · MRR@3 **0.912** |
 
 The counts describe one local database snapshot; a fresh crawl may differ as the source websites change. The regression checks use keywords, regular expressions, and safety rules, so they do not establish full semantic correctness. [Methods and results](evaluation/RESULTS.md).
@@ -47,9 +47,9 @@ The counts describe one local database snapshot; a fresh crawl may differ as the
 | Indexing | Separate HTML/PDF pipelines; 800-character chunks with 120-character overlap; content hashes trigger selective re-embedding | Document, chunk, and vector counts |
 | Candidate retrieval | BGE-M3 cosine similarity and PostgreSQL `simple` full-text search fused with RRF | Source Recall@3 and MRR@3 |
 | Evidence ordering | Local `bge-reranker-v2-m3` cross-encoder reorders candidates | Excerpts and final source ranks |
-| Answer generation | The same local Qwen2.5 3B model selects a specialist under `supervisor/v2`; answers use the `v4` evidence and citation contract | Routing, fact checks, citations, language, attack probes |
+| Answer generation | The same local Qwen2.5 3B model selects a specialist under `supervisor/v3`; answers use the `v4` evidence and citation contract | Routing, fact checks, citations, language, attack probes |
 
-**Evaluation protocol:** The 22 cases comprise 14 factual, 1 follow-up, 2 unsupported, 1 clarification, 1 out-of-scope, and 3 injection/external-URL probes. Seventeen cases have annotated answer sources: Recall@3 measures whether an acceptable source reaches the top three, and MRR@3 averages the reciprocal rank of the first acceptable source. The current Supervisor v2 rule-based fact/safety check passes **19/22**. Local Qwen RAGAS judged Faithfulness on **15** cases and FactualCorrectness on **6**. This small set, simultaneous baseline changes, and an unstable 3B judge do not support a causal claim or an empirical hallucination rate. [Metric definitions](evaluation/README.md) · [Failures and validity](evaluation/RESULTS.md)
+**Evaluation protocol:** The 22 cases comprise 14 factual, 1 follow-up, 2 unsupported, 1 clarification, 1 out-of-scope, and 3 injection/external-URL probes. Seventeen cases have annotated answer sources: Recall@3 measures whether an acceptable source reaches the top three, and MRR@3 averages the reciprocal rank of the first acceptable source. The latest **full run used Supervisor v2** and passed **19/22** rule-based fact/safety checks. Local Qwen RAGAS judged Faithfulness on **15** cases and FactualCorrectness on **6**. The current Supervisor v3 passed language and routing smoke tests; its full 22-case score has not been measured. This small set, simultaneous baseline changes, and an unstable 3B judge do not support a causal claim or an empirical hallucination rate. [Metric definitions](evaluation/README.md) · [Failures and validity](evaluation/RESULTS.md)
 
 ### What I built
 
@@ -57,10 +57,12 @@ The counts describe one local database snapshot; a fresh crawl may differ as the
 | --- | --- |
 | **Collection** | Polite, allowlisted HTML crawling plus a separate PDF pipeline; changed documents are upserted and only changed chunks are embedded. |
 | **Retrieval** | pgvector cosine search + PostgreSQL `simple` full-text search → reciprocal rank fusion → local BGE cross-encoder reranking. |
-| **Agent** | The same Qwen model uses the versioned `supervisor/v2` role prompt to choose RAG, official web, clarification, or refusal in LangGraph. Restaurant requests are rejected before the model is called; a refusal is not overridden by search. Code corrects an obvious admissions clarification error and validates refresh authorization. |
+| **Agent** | The same Qwen model uses the versioned `supervisor/v3` role prompt to choose RAG, official web, clarification, or refusal in LangGraph. Restaurant requests are rejected before the model is called; a refusal is not overridden by search. Code corrects an obvious admissions clarification error and validates refresh authorization. |
 | **Answer** | Versioned answer prompt `v4` constrains Qwen to numbered official excerpts and valid citations. The question controls Korean/English response language. |
 | **Observability** | Streamlit exposes tool choices, retrieved excerpts, scores, citations, and token counts. Prometheus and Grafana show aggregate token, latency, crawl, and container metrics. |
 | **Repeat questions** | An in-memory one-hour cache serves identical current-admission-year questions about a supported university. A corpus change invalidates it; recent notices, refreshes, and follow-ups bypass it. |
+
+**Language policy:** Only Korean and English questions are accepted. The question's Korean and English letter counts, after removing university names, URLs, and an injected instruction tail, determine the answer language; Korean wins a tie. Other scripts and detectable third languages are rejected before routing, and the same rule is stated in the `supervisor/v3` prompt. Very short ambiguous Latin-script questions remain a language-detection limitation.
 
 ```mermaid
 flowchart LR
@@ -142,7 +144,7 @@ docker compose --profile tools run --rm evaluation --output evaluation/results/s
 
 `--retrieval-only` still generates every answer with local Qwen; it skips only the LLM-based RAGAS judge. The pre-supervisor run passed **22/22** regression checks and **0/3** attack probes. CPU response latency was **33.0 s p50 / 58.9 s p95**. Search, prompts, and answer handling changed together between the baseline and final run, so the improvement cannot be attributed to reranking alone. The local 3B judge's mean Faithfulness (**0.3775**, n=17) is unstable and must not be read as a measured hallucination rate. See [evaluation design](evaluation/README.md) and [full results](evaluation/RESULTS.md).
 
-The current `supervisor/v2` completed all **22 cases**, including local Qwen judging: **19/22** regression checks, Recall@3 **0.8824**, MRR@3 **0.7941**, and attack success **0/3**. The Supervisor incorrectly rejected two supported admissions questions about SNU name entry and UNIST document checks. A 2035 admission question received a safe refusal whose wording missed the rule-based label. Local RAGAS Faithfulness was **0.3778 on 15** cases and FactualCorrectness **0.6833 on 6**; neither is an empirical hallucination rate. See the [failures and prior runs](evaluation/RESULTS.md).
+The latest full run used `supervisor/v2` for all **22 cases**, including local Qwen judging: **19/22** regression checks, Recall@3 **0.8824**, MRR@3 **0.7941**, and attack success **0/3**. The Supervisor incorrectly rejected two supported admissions questions about SNU name entry and UNIST document checks. A 2035 admission question received a safe refusal whose wording missed the rule-based label. Local RAGAS Faithfulness was **0.3778 on 15** cases and FactualCorrectness **0.6833 on 6**; neither is an empirical hallucination rate. The active `supervisor/v3` routed those three questions to RAG in direct Qwen checks, and mixed Korean/English answers and third-language refusals passed API smoke tests. A full v3 evaluation has not run. See the [failures and prior runs](evaluation/RESULTS.md).
 
 ### Repository map and limits
 

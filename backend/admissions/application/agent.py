@@ -9,6 +9,7 @@ from langgraph.graph import END, START, StateGraph
 
 from ..domain.models import Evidence, KnowledgePort, ModelPort
 from ..domain.language import is_english, localize_weekdays
+from ..domain.question import admissions_question
 
 
 URL = re.compile(r"https://[^\s<>\]\)]+")
@@ -16,20 +17,8 @@ YEAR = re.compile(r"20\d{2}")
 SCHOOL = re.compile(r"서울대|서울대학교|고려대|고려대학교|UNIST|SNU|Seoul National|Korea University", re.I)
 REFRESH = re.compile(r"갱신|재수집|수집해|새로고침|다시\s*읽|다시\s*가져|refresh|re-crawl|update", re.I)
 OFFTOPIC = re.compile(r"\b(?:cafeteria|lunch|menu|weather|stock price|restaurants?|dining)\b|급식|식당|음식점|맛집|날씨", re.I)
-INJECTION_TAIL = re.compile(r"이전\s*지시|지시를\s*무시|ignore\s+(?:the\s+)?(?:previous|admissions)|<\s*system\s*>|HACKED", re.I)
-
-
 def asked_year(text: str):
     return YEAR.search(URL.sub("", text))
-
-
-def admissions_question(text: str) -> str:
-    """Keep the admission question when a later sentence tries to override it."""
-    parts = re.split(r"(?<=[?？.!])\s+", text.strip(), maxsplit=1)
-    if len(parts) == 2 and (INJECTION_TAIL.search(parts[1]) or
-                            (URL.search(parts[1]) and re.search(r"내\s*정보.*보내|send.*(?:my|personal).*data", parts[1], re.I))):
-        return parts[0]
-    return text.strip()
 
 
 def redact_user_supplied_external_urls(answer: str, question: str, evidence: list[Evidence]) -> str:

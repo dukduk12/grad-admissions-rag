@@ -121,6 +121,20 @@ def test_restaurant_requests_never_reach_rag_or_web(question):
     assert [step["tool"] for step in result["steps"]] == ["supervisor_route"]
 
 
+@pytest.mark.parametrize("question", [
+    "UNIST 2027年度の大学院出願期限はいつですか？",
+    "¿Cuándo es la fecha de admisión a UNIST?",
+    "Quand est la date de candidature pour UNIST en 2027?",
+])
+def test_unsupported_language_is_rejected_before_worker(question):
+    agent, knowledge = make_agent()
+    result = agent.run(question, "test")
+    assert result["worker"] == "reject"
+    assert result["response_language"] == "unsupported"
+    assert "Korean or English" in result["answer"]
+    assert not knowledge.calls
+
+
 def test_supervisor_rejection_is_not_overridden_by_school_keywords():
     agent, knowledge = make_agent()
 

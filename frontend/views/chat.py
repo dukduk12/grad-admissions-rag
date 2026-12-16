@@ -13,7 +13,7 @@ from frontend.api_client import stream_chat
 
 def render():
     st.title("대학원 입시 도우미")
-    st.caption("서울대 · 고려대 · UNIST 공식 공지를 바탕으로 질문에 답합니다. 답변의 출처와 내부 동작도 확인할 수 있습니다.")
+    st.caption("서울대 · 고려대 · UNIST 공식 공지를 바탕으로 한국어·영어 질문에 답합니다. 답변의 출처와 내부 동작도 확인할 수 있습니다.")
     if "session_id" not in st.session_state:
         st.session_state.session_id = str(uuid4())
     if "turns" not in st.session_state:
@@ -36,7 +36,9 @@ def render():
                 if flow:
                     st.caption("호출 흐름: " + " → ".join(flow))
             if turn.get("response_language"):
-                st.caption(f"선택된 답변 언어: {'영어' if turn['response_language'] == 'en' else '한국어'} (질문 기준)")
+                language_label = {"ko": "한국어", "en": "영어", "unsupported": "지원하지 않는 언어"}.get(
+                    turn["response_language"], turn["response_language"])
+                st.caption(f"선택된 답변 언어: {language_label} (질문 기준)")
             if turn.get("sources"):
                 with st.expander(f"근거 {len(turn['sources'])}건"):
                     for i, source in enumerate(turn["sources"], 1):

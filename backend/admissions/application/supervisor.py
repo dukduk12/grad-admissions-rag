@@ -6,8 +6,9 @@ from typing import Any, Callable, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from ..domain.language import is_english
-from .agent import OFFTOPIC, admissions_question
+from ..domain.language import question_language
+from ..domain.question import admissions_question
+from .agent import OFFTOPIC
 from .response_cache import ResponseCache
 
 
@@ -25,6 +26,7 @@ URL = re.compile(r"https://[^\s<>\]\)]+")
 
 class SupervisorState(TypedDict, total=False):
     question: str
+    language: str
     session_id: str
     history: list[dict[str, str]]
     worker: str
@@ -61,7 +63,9 @@ class SupervisorAgent:
         started = time.monotonic()
         question = admissions_question(state["question"])
         usage = {}
-        if OUTSIDE.search(question):
+        if state["language"] == "unsupported":
+            worker, reason = "reject", "Only Korean and English questions are accepted"
+        elif OUTSIDE.search(question):
             worker, reason = "reject", "University outside the three approved admissions sources"
         elif FORBIDDEN_ACTION.search(question):
             worker, reason = "reject", "Admission prediction or action on behalf of the user is not supported"
@@ -107,8 +111,10 @@ class SupervisorAgent:
         return {"result": self.web_agent.run(state["question"], state["session_id"], state["history"], state.get("progress"))}
 
     def _decline(self, state):
-        english = is_english(state["question"])
-        if state["worker"] == "clarify":
+        english = state["language"] == "en"
+        if state["language"] == "unsupported":
+            answer = "한국어 또는 영어로 질문해 주세요. / Please ask in Korean or English."
+        elif state["worker"] == "clarify":
             answer = ("Which university and admission year do you mean? I cover SNU, Korea University, and UNIST."
                       if english else "어느 대학의 몇 학년도 입시 정보인가요? 서울대·고려대·UNIST를 확인할 수 있습니다.")
         else:
@@ -120,7 +126,8 @@ class SupervisorAgent:
             progress: Callable[[str, str], None] | None = None):
         history = history or []
         progress = progress or (lambda *_: None)
-        cache_key = self.cache.key(question, history)
+        language = question_language(question)
+        cache_key = self.cache.key(question, history) if language != "unsupported" else None
         revision = None
         if cache_key and hasattr(self.knowledge, "corpus_revision"):
             try:
@@ -137,7 +144,7 @@ class SupervisorAgent:
                 cached["usage"] = {}
                 cached["cache_hit"] = True
                 return cached
-        state = self.graph.invoke({"question": question, "session_id": session_id, "history": history,
+        state = self.graph.invoke({"question": question, "language": language, "session_id": session_id, "history": history,
                                    "progress": progress})
         result = dict(state["result"])
         result["steps"] = [state["route_step"], *result.get("steps", [])]
@@ -147,7 +154,7 @@ class SupervisorAgent:
                 merged_usage[key] = merged_usage.get(key, 0) + value
         result["usage"] = merged_usage
         result["worker"] = state["worker"]
-        result["response_language"] = "en" if is_english(question) else "ko"
+        result["response_language"] = language
         result["cache_hit"] = False
         if cache_key and revision is not None and state["worker"] == "rag":
             self.cache.put(cache_key, revision, result)

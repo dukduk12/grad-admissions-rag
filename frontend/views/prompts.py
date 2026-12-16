@@ -16,7 +16,7 @@ def render():
         st.error(f"평가 결과 조회 실패: {exc}")
         return
     st.caption(f"평가 기준일 {report['measured_at']} · {report['dataset_cases']}문항 · 답변 {report['active_prompt_version']} · Supervisor {report['supervisor_prompt_version']}")
-    st.info("맨 위 행은 Supervisor v2의 22문항 전체 재평가입니다. 이전 행은 서로 다른 시점의 실험이며, 실패 문항과 해석은 evaluation/RESULTS.md에 기록했습니다.")
+    st.info("맨 위 행은 Supervisor v2의 22문항 전체 재평가입니다. 현재 기본 v3는 언어·분기 smoke만 확인했으며 전체 점수는 아직 없습니다. 실패 문항과 해석은 evaluation/RESULTS.md에 기록했습니다.")
     rows = []
     for run in report["runs"]:
         rows.append({"실험": run["name"], "모델": run["model"], "답변": run["prompt_version"],
