@@ -36,6 +36,20 @@ This agent answers questions about graduate admissions at **Seoul National Unive
 
 The counts describe one local database snapshot; a fresh crawl may differ as the source websites change. The regression checks use keywords, regular expressions, and safety rules, so they do not establish full semantic correctness. [Methods and results](evaluation/RESULTS.md).
 
+### Research question and method
+
+**Research question:** Can a local 3B model produce traceable answers to graduate admissions questions from a bounded set of official documents? This repository is a small case study with observable retrieval, answer, and security measurements.
+
+| Stage | Method | Observable evidence |
+| --- | --- | --- |
+| Corpus selection | Public notices and approved admissions PDFs from SNU, Korea University, and UNIST; exclude login content and unrestricted web search | Source URLs, titles, PDF pages |
+| Indexing | Separate HTML/PDF pipelines; 800-character chunks with 120-character overlap; content hashes trigger selective re-embedding | Document, chunk, and vector counts |
+| Candidate retrieval | BGE-M3 cosine similarity and PostgreSQL `simple` full-text search fused with RRF | Source Recall@3 and MRR@3 |
+| Evidence ordering | Local `bge-reranker-v2-m3` cross-encoder reorders candidates | Excerpts and final source ranks |
+| Answer generation | LangGraph tool routing followed by Qwen2.5 3B under versioned `v4` role, evidence, and citation instructions | Fact checks, citations, language, attack probes |
+
+**Evaluation protocol:** The 22 cases comprise 14 factual, 1 follow-up, 2 unsupported, 1 clarification, 1 out-of-scope, and 3 injection/external-URL probes. Seventeen cases have annotated answer sources: Recall@3 measures whether an acceptable source reaches the top three, and MRR@3 averages the reciprocal rank of the first acceptable source. The 22/22 result is a rule-based fact/safety regression check. A separate RAGAS run judged Faithfulness on 17 cases and FactualCorrectness on 6 using local Qwen. This small set, simultaneous baseline changes, and an unstable 3B judge do not support a causal claim or an empirical hallucination rate. [Metric definitions](evaluation/README.md) · [Results and validity](evaluation/RESULTS.md)
+
 ### What I built
 
 | Area | Implementation |
