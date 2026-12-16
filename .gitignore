@@ -7,6 +7,7 @@ data/
 *.log
 evaluation/results/*.jsonl
 AGENTS.md
+ASSIGNMENT_AUDIT.md
 skills/
 docs/
 backend/scripts/probe_*.py
