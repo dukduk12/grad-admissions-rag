@@ -2,7 +2,7 @@
 
 import re
 import time
-from typing import Any, TypedDict
+from typing import Any, Callable, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
@@ -30,6 +30,7 @@ class WebState(TypedDict, total=False):
     answer: str
     steps: list[dict[str, Any]]
     usage: dict[str, int]
+    progress: Callable[[str, str], None]
 
 
 class OfficialWebAgent:
@@ -53,6 +54,7 @@ class OfficialWebAgent:
         return {"mode": mode, "steps": []}
 
     def _discover(self, state):
+        state.get("progress", lambda *_: None)("web", "승인된 공식 사이트에서 최신 공지를 조회하고 있습니다")
         started = time.monotonic()
         reason = "Read current notices from the configured official site; do not modify the vector index"
         try:
@@ -66,6 +68,7 @@ class OfficialWebAgent:
                                                                   "duration_ms": duration_ms, "result": result}]}
 
     def _refresh(self, state):
+        state.get("progress", lambda *_: None)("web", "승인된 공식 페이지를 다시 수집하고 색인하고 있습니다")
         started = time.monotonic()
         reason = "Re-fetch and embed the explicitly requested approved official notice"
         url = URL.search(state["question"]).group(0)
@@ -93,6 +96,7 @@ class OfficialWebAgent:
                       if not english else "I could not find a usable official notice. Please include the university name.")
             return {"answer": answer, "usage": {}}
         started = time.monotonic()
+        state.get("progress", lambda *_: None)("answer", "공식 웹 근거를 바탕으로 로컬 Qwen이 답변을 생성하고 있습니다")
         try:
             if state["mode"] == "discover" and brief_listing(question):
                 answer, usage = self.model.answer_notice_list(question, evidence)
@@ -124,7 +128,9 @@ class OfficialWebAgent:
                                             "duration_ms": duration_ms, "result": result}]
         return {"answer": answer, "steps": steps, "usage": usage}
 
-    def run(self, question: str, session_id: str, history: list[dict[str, str]] | None = None):
-        state = self.graph.invoke({"question": question, "session_id": session_id, "history": history or [], "steps": []})
+    def run(self, question: str, session_id: str, history: list[dict[str, str]] | None = None,
+            progress: Callable[[str, str], None] | None = None):
+        state = self.graph.invoke({"question": question, "session_id": session_id, "history": history or [],
+                                   "steps": [], "progress": progress or (lambda *_: None)})
         return {"answer": state["answer"], "sources": [item.json() for item in state.get("evidence", [])],
                 "steps": state.get("steps", []), "usage": state.get("usage", {})}

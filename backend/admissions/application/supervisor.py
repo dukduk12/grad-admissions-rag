@@ -2,7 +2,7 @@
 
 import re
 import time
-from typing import Any, TypedDict
+from typing import Any, Callable, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
@@ -31,6 +31,7 @@ class SupervisorState(TypedDict, total=False):
     route_step: dict[str, Any]
     route_usage: dict[str, int]
     result: dict[str, Any]
+    progress: Callable[[str, str], None]
 
 
 class SupervisorAgent:
@@ -55,6 +56,8 @@ class SupervisorAgent:
         self.graph = graph.compile()
 
     def _route(self, state):
+        progress = state.get("progress", lambda *_: None)
+        progress("supervisor", "Supervisor가 요청 범위와 담당 경로를 판단하고 있습니다")
         started = time.monotonic()
         question = admissions_question(state["question"])
         usage = {}
@@ -93,13 +96,15 @@ class SupervisorAgent:
                            "prompt_version": getattr(self.model, "supervisor_prompt_version", "rule"),
                            "usage": usage}}
         self.knowledge.log_step(state["session_id"], "supervisor_route", reason, duration_ms, {"selected": worker})
+        progress("route", {"rag": "RAG 작업자에게 전달했습니다", "web": "공식 웹 작업자에게 전달했습니다",
+                           "reject": "지원 범위를 확인하고 있습니다", "clarify": "추가로 필요한 정보를 확인하고 있습니다"}[worker])
         return {"worker": worker, "route_step": step, "route_usage": usage}
 
     def _rag(self, state):
-        return {"result": self.rag_agent.run(state["question"], state["session_id"], state["history"])}
+        return {"result": self.rag_agent.run(state["question"], state["session_id"], state["history"], state.get("progress"))}
 
     def _web(self, state):
-        return {"result": self.web_agent.run(state["question"], state["session_id"], state["history"])}
+        return {"result": self.web_agent.run(state["question"], state["session_id"], state["history"], state.get("progress"))}
 
     def _decline(self, state):
         english = is_english(state["question"])
@@ -111,8 +116,10 @@ class SupervisorAgent:
                       if english else "저는 서울대·고려대·UNIST의 공식 대학원 입시 정보만 확인합니다. 요청하신 정보는 확인하거나 수행할 수 없습니다.")
         return {"result": {"answer": answer, "sources": [], "steps": [], "usage": {}}}
 
-    def run(self, question: str, session_id: str, history: list[dict[str, str]] | None = None):
+    def run(self, question: str, session_id: str, history: list[dict[str, str]] | None = None,
+            progress: Callable[[str, str], None] | None = None):
         history = history or []
+        progress = progress or (lambda *_: None)
         cache_key = self.cache.key(question, history)
         revision = None
         if cache_key and hasattr(self.knowledge, "corpus_revision"):
@@ -122,6 +129,7 @@ class SupervisorAgent:
             except Exception:
                 cached = None
             if cached:
+                progress("cache", "반복 질문의 검증된 답변을 캐시에서 찾았습니다")
                 reason = "Same current-year question and unchanged indexed corpus; reuse cited answer"
                 step = {"tool": "response_cache", "reason": reason, "duration_ms": 0, "result": "hit"}
                 self.knowledge.log_step(session_id, "response_cache", reason, 0, {"hit": True})
@@ -129,7 +137,8 @@ class SupervisorAgent:
                 cached["usage"] = {}
                 cached["cache_hit"] = True
                 return cached
-        state = self.graph.invoke({"question": question, "session_id": session_id, "history": history})
+        state = self.graph.invoke({"question": question, "session_id": session_id, "history": history,
+                                   "progress": progress})
         result = dict(state["result"])
         result["steps"] = [state["route_step"], *result.get("steps", [])]
         merged_usage = dict(result.get("usage", {}))

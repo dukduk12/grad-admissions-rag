@@ -76,7 +76,7 @@ flowchart LR
 
 **Live lookup is read-only.** Only an explicit, approved-page refresh updates the database. The monthly scheduler is a separate maintenance path.
 
-The chat displays the submitted question before processing and keeps the session transcript visible. Both prior user and assistant turns are passed to follow-up questions. Three source-checked 2027 example questions are clickable on the empty chat. The answer currently appears when generation finishes; token-by-token streaming is not implemented. The supervisor declines coding, arbitrary web search, application submission, admission-chance prediction, and other requests outside this service.
+The chat displays the question immediately and updates the Supervisor, RAG or official-web, and Qwen generation stages with elapsed time from real FastAPI `/chat/stream` events. It retains the call flow and detailed tool trace after completion. Both prior user and assistant turns are passed to follow-up questions. Three source-checked 2027 example questions are clickable on the empty chat. The answer appears when generation finishes; token-by-token streaming is not implemented. The supervisor declines coding, arbitrary web search, application submission, admission-chance prediction, and other requests outside this service.
 
 ### Presentation and live demo
 

@@ -2,7 +2,7 @@
 
 import re
 import time
-from typing import Any, TypedDict
+from typing import Any, Callable, TypedDict
 from urllib.parse import urlparse
 
 from langgraph.graph import END, START, StateGraph
@@ -65,6 +65,7 @@ class AgentState(TypedDict, total=False):
     answer: str
     steps: list[dict[str, Any]]
     usage: dict[str, int]
+    progress: Callable[[str, str], None]
 
 
 class AdmissionsAgent:
@@ -124,6 +125,10 @@ class AdmissionsAgent:
 
     def _execute(self, state):
         name = state["tool"]
+        progress = state.get("progress", lambda *_: None)
+        progress("retrieval", {"search_kb": "PostgreSQL 벡터·키워드 검색과 재정렬을 진행하고 있습니다",
+                               "refresh_official_page": "승인된 공식 페이지를 다시 수집하고 있습니다",
+                               "get_system_status": "시스템 상태를 확인하고 있습니다"}.get(name, "도구를 실행하고 있습니다"))
         reason = state["reason"]
         args = state.get("args", {})
         steps = list(state.get("steps", []))
@@ -199,6 +204,7 @@ class AdmissionsAgent:
                       if not english else "I could not verify this admission year from the indexed official notices. Please specify the university and program or check the official admissions page.")
             return {"answer": answer, "evidence": []}
         started = time.monotonic()
+        state.get("progress", lambda *_: None)("answer", "공식 근거를 바탕으로 로컬 Qwen이 답변을 생성하고 있습니다")
         try:
             carry_forward = state.get("reason", "").startswith("Carry forward")
             answer_question = (str(state.get("args", {}).get("query") or question)
@@ -239,8 +245,9 @@ class AdmissionsAgent:
                 merged[key] = merged.get(key, 0) + value
         return {"answer": answer, "steps": steps, "usage": merged}
 
-    def run(self, question: str, session_id: str, history: list[dict[str, str]] | None = None):
+    def run(self, question: str, session_id: str, history: list[dict[str, str]] | None = None,
+            progress: Callable[[str, str], None] | None = None):
         state = self.graph.invoke({"question": question, "session_id": session_id, "history": history or [],
-                                   "steps": [], "evidence": [], "usage": {}})
+                                   "steps": [], "evidence": [], "usage": {}, "progress": progress or (lambda *_: None)})
         return {"answer": state["answer"], "sources": [e.json() for e in state.get("evidence", [])],
                 "steps": state.get("steps", []), "usage": state.get("usage", {})}

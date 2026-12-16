@@ -2,12 +2,13 @@
 
 from uuid import uuid4
 from datetime import datetime
+import time
 from zoneinfo import ZoneInfo
 
 import requests
 import streamlit as st
 
-from frontend.api_client import post
+from frontend.api_client import stream_chat
 
 
 def render():
@@ -31,6 +32,9 @@ def render():
                 worker_name = {"web": "공식 웹", "rag": "하이브리드 RAG",
                                "reject": "범위 제한", "clarify": "질문 확인"}.get(turn["worker"], turn["worker"])
                 st.caption(f"담당 경로: {worker_name}" + (" · 반복 질문 캐시" if turn.get("cache_hit") else ""))
+                flow = [step["tool"] for step in turn.get("steps", [])]
+                if flow:
+                    st.caption("호출 흐름: " + " → ".join(flow))
             if turn.get("response_language"):
                 st.caption(f"선택된 답변 언어: {'영어' if turn['response_language'] == 'en' else '한국어'} (질문 기준)")
             if turn.get("sources"):
@@ -87,10 +91,25 @@ def render():
         with st.chat_message("user"):
             st.write(question)
         with st.status("Supervisor가 요청을 분류하고 있습니다...", expanded=True) as progress:
-            st.write("공식 근거 검색 또는 최신 공지 조회 후 로컬 Qwen이 답변합니다.")
+            started = time.monotonic()
+            current_stage = "질문을 전달하고 있습니다"
+            clock = st.empty()
+            result = None
             try:
-                result = post("/chat", {"question": question, "session_id": st.session_state.session_id,
-                                        "history": history}, timeout=300)
+                for event in stream_chat({"question": question, "session_id": st.session_state.session_id,
+                                          "history": history}):
+                    if event["event"] == "progress":
+                        current_stage = event["message"]
+                        st.write(f"→ {current_stage}")
+                    elif event["event"] == "result":
+                        result = event["data"]
+                    elif event["event"] == "error":
+                        raise requests.RequestException(event["message"])
+                    elapsed = int(time.monotonic() - started)
+                    clock.caption(f"{elapsed}초 경과")
+                    progress.update(label=f"{current_stage} · {elapsed}초")
+                if result is None:
+                    raise requests.RequestException("응답이 완료되기 전에 연결이 종료됐습니다.")
                 st.session_state.turns.append({"question": question, **result})
                 progress.update(label="답변 완료", state="complete", expanded=False)
             except requests.RequestException as exc:

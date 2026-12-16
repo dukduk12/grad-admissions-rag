@@ -1,10 +1,13 @@
 from functools import lru_cache
+import json
+from queue import Empty, Queue
+from threading import Thread
 from typing import Literal
 from uuid import uuid4
 import time
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
@@ -148,13 +151,18 @@ def metrics():
 
 @app.post("/chat")
 def chat(request: ChatRequest):
+    return _run_chat(request)
+
+
+def _run_chat(request: ChatRequest, progress=None):
     _, agent = services()
     history = [{"role": m.role, "content": m.content} for m in request.history
                if m.role in {"user", "assistant"}][-8:]
     session_id = request.session_id or str(uuid4())
     started = time.monotonic()
     try:
-        result = agent.run(request.question, session_id, history)
+        result = (agent.run(request.question, session_id, history, progress)
+                  if progress is not None else agent.run(request.question, session_id, history))
         telemetry.CHAT_REQUESTS.labels("ok").inc()
         return {"session_id": session_id, **result}
     except Exception:
@@ -162,3 +170,32 @@ def chat(request: ChatRequest):
         raise
     finally:
         telemetry.CHAT_SECONDS.observe(time.monotonic() - started)
+
+
+@app.post("/chat/stream")
+def chat_stream(request: ChatRequest):
+    """Stream actual agent stages, then the same final response as /chat."""
+    def events():
+        queue: Queue[dict] = Queue()
+
+        def run():
+            try:
+                result = _run_chat(request, lambda stage, message: queue.put(
+                    {"event": "progress", "stage": stage, "message": message}))
+                queue.put({"event": "result", "data": result})
+            except Exception:
+                queue.put({"event": "error", "message": "답변 처리 중 오류가 발생했습니다."})
+
+        Thread(target=run, daemon=True).start()
+        while True:
+            try:
+                item = queue.get(timeout=3)
+            except Empty:
+                yield ": working\n\n"
+                continue
+            yield f"data: {json.dumps(item, ensure_ascii=False)}\n\n"
+            if item["event"] in {"result", "error"}:
+                break
+
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
