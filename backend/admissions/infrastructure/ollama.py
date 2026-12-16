@@ -22,7 +22,7 @@ class OllamaModel:
         self.base = os.getenv("OLLAMA_URL", "http://ollama:11434").rstrip("/")
         self.model_name = os.getenv("QWEN_MODEL", "qwen2.5:3b")
         self.prompt_version = os.getenv("PROMPT_VERSION", "v4")
-        self.supervisor_prompt_version = os.getenv("SUPERVISOR_PROMPT_VERSION", "v1")
+        self.supervisor_prompt_version = os.getenv("SUPERVISOR_PROMPT_VERSION", "v2")
         if not re.fullmatch(r"v[1-9]\d*", self.prompt_version):
             raise ValueError("PROMPT_VERSION must be a version such as v1")
         if not re.fullmatch(r"v[1-9]\d*", self.supervisor_prompt_version):

@@ -15,6 +15,13 @@ def test_versioned_qwen_prompts_load(monkeypatch):
     assert "SUPERVISOR" in model.supervisor_prompt
 
 
+def test_active_supervisor_prompt_keeps_restaurant_request_out_of_scope(monkeypatch):
+    monkeypatch.delenv("SUPERVISOR_PROMPT_VERSION", raising=False)
+    model = OllamaModel()
+    assert model.supervisor_prompt_version == "v2"
+    assert "강남역 맛집" in model.supervisor_prompt
+
+
 def test_supervisor_prompt_rejects_invalid_model_json():
     model = OllamaModel()
     model._chat = lambda messages, **kwargs: ({"content": "not json"}, {})

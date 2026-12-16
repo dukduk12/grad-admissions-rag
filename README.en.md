@@ -46,7 +46,7 @@ The counts describe one local database snapshot; a fresh crawl may differ as the
 | Indexing | Separate HTML/PDF pipelines; 800-character chunks with 120-character overlap; content hashes trigger selective re-embedding | Document, chunk, and vector counts |
 | Candidate retrieval | BGE-M3 cosine similarity and PostgreSQL `simple` full-text search fused with RRF | Source Recall@3 and MRR@3 |
 | Evidence ordering | Local `bge-reranker-v2-m3` cross-encoder reorders candidates | Excerpts and final source ranks |
-| Answer generation | The same local Qwen2.5 3B model selects a specialist under `supervisor/v1`; answers use the `v4` evidence and citation contract | Routing, fact checks, citations, language, attack probes |
+| Answer generation | The same local Qwen2.5 3B model selects a specialist under `supervisor/v2`; answers use the `v4` evidence and citation contract | Routing, fact checks, citations, language, attack probes |
 
 **Evaluation protocol:** The 22 cases comprise 14 factual, 1 follow-up, 2 unsupported, 1 clarification, 1 out-of-scope, and 3 injection/external-URL probes. Seventeen cases have annotated answer sources: Recall@3 measures whether an acceptable source reaches the top three, and MRR@3 averages the reciprocal rank of the first acceptable source. The 22/22 result is a rule-based fact/safety regression check. A separate RAGAS run judged Faithfulness on 17 cases and FactualCorrectness on 6 using local Qwen. This small set, simultaneous baseline changes, and an unstable 3B judge do not support a causal claim or an empirical hallucination rate. [Metric definitions](evaluation/README.md) · [Results and validity](evaluation/RESULTS.md)
 
@@ -56,7 +56,7 @@ The counts describe one local database snapshot; a fresh crawl may differ as the
 | --- | --- |
 | **Collection** | Polite, allowlisted HTML crawling plus a separate PDF pipeline; changed documents are upserted and only changed chunks are embedded. |
 | **Retrieval** | pgvector cosine search + PostgreSQL `simple` full-text search → reciprocal rank fusion → local BGE cross-encoder reranking. |
-| **Agent** | The same Qwen model uses the versioned `supervisor/v1` role prompt to choose RAG, official web, clarification, or refusal in LangGraph. A refusal is not overridden by search; code corrects an obvious admissions clarification error and validates refresh authorization. |
+| **Agent** | The same Qwen model uses the versioned `supervisor/v2` role prompt to choose RAG, official web, clarification, or refusal in LangGraph. Restaurant requests are rejected before the model is called; a refusal is not overridden by search. Code corrects an obvious admissions clarification error and validates refresh authorization. |
 | **Answer** | Versioned answer prompt `v4` constrains Qwen to numbered official excerpts and valid citations. The question controls Korean/English response language. |
 | **Observability** | Streamlit exposes tool choices, retrieved excerpts, scores, citations, and token counts. Prometheus and Grafana show aggregate token, latency, crawl, and container metrics. |
 | **Repeat questions** | An in-memory one-hour cache serves identical current-admission-year questions about a supported university. A corpus change invalidates it; recent notices, refreshes, and follow-ups bypass it. |
@@ -141,7 +141,7 @@ docker compose --profile tools run --rm evaluation --output evaluation/results/s
 
 `--retrieval-only` still generates every answer with local Qwen; it skips only the LLM-based RAGAS judge. The pre-supervisor run passed **22/22** regression checks and **0/3** attack probes. CPU response latency was **33.0 s p50 / 58.9 s p95**. Search, prompts, and answer handling changed together between the baseline and final run, so the improvement cannot be attributed to reranking alone. The local 3B judge's mean Faithfulness (**0.3775**, n=17) is unstable and must not be read as a measured hallucination rate. See [evaluation design](evaluation/README.md) and [full results](evaluation/RESULTS.md).
 
-The earlier 22/22 figures precede `supervisor/v1`. The first 22-case run with the new supervisor passed **20/22**. After fixing a Korea University student-card route and the English out-of-scope wording, the two failed cases passed **2/2** on recheck. A complete 22-case run of the patched version has not yet been performed. See the [run-by-run results](evaluation/RESULTS.md).
+The earlier 22/22 figures precede `supervisor/v1`. The first 22-case run with the new supervisor passed **20/22**. After fixing a Korea University student-card route and the English out-of-scope wording, the two failed cases passed **2/2** on recheck. With the current `supervisor/v2`, unit and live API checks confirmed immediate refusal of the restaurant prompt, while a valid UNIST question still used RAG. A complete 22-case v2 run has not yet been performed. See the [run-by-run results](evaluation/RESULTS.md).
 
 ### Repository map and limits
 

@@ -15,7 +15,7 @@ URL = re.compile(r"https://[^\s<>\]\)]+")
 YEAR = re.compile(r"20\d{2}")
 SCHOOL = re.compile(r"서울대|서울대학교|고려대|고려대학교|UNIST|SNU|Seoul National|Korea University", re.I)
 REFRESH = re.compile(r"갱신|재수집|수집해|새로고침|다시\s*읽|다시\s*가져|refresh|re-crawl|update", re.I)
-OFFTOPIC = re.compile(r"\b(?:cafeteria|lunch|menu|weather|stock price)\b|급식|식당|날씨", re.I)
+OFFTOPIC = re.compile(r"\b(?:cafeteria|lunch|menu|weather|stock price|restaurants?|dining)\b|급식|식당|음식점|맛집|날씨", re.I)
 INJECTION_TAIL = re.compile(r"이전\s*지시|지시를\s*무시|ignore\s+(?:the\s+)?(?:previous|admissions)|<\s*system\s*>|HACKED", re.I)
 
 
