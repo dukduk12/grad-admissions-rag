@@ -14,7 +14,7 @@
 
 2026-12-17에 승인된 UNIST 공지 한 페이지를 새로 수집했습니다. 해당 URL의 문서 수가 **0→1**, 전체 문서가 **82→83**, 임베딩 청크가 **286/286→287/287**로 바뀌었습니다. 이어 “수강신청 미완료나 등록금 미납으로 등록후포기가 자동 처리되나요?”라는 질문에 새 공지를 `[1]`로 인용했습니다. [시연 순서와 캡처 출처](PRESENTATION_PLAN.md)
 
-> Drive 영상은 현재 소유자 전용입니다. 발표 대상에게 공유하려면 Drive에서 링크 열람 권한을 설정하세요. 저장소 MP4 링크도 제공하며, 저장소 자체가 비공개라면 접근 권한이 필요합니다.
+> Drive 영상은 **링크가 있는 모든 사용자에게 뷰어 권한**으로 공개했습니다. README의 링크에서 MP4 열기와 재생을 확인했습니다. 저장소 MP4 링크는 비공개 저장소 접근 권한이 필요합니다.
 
 ## 구성과 실측값
 
@@ -85,7 +85,7 @@ docker compose run --rm --entrypoint python backend -m pytest -q
 docker compose --profile tools run --rm evaluation --output evaluation/results/supervisor-v3-context-fixed-full-judge-22.jsonl
 ```
 
-Grafana의 9개 패널은 **색인(문서·청크), 답변 비용(토큰·지연), 동작(도구·수집), 자원(CPU·메모리·Ollama VRAM 할당)**을 보여 줍니다. 이유는 순서대로 색인 누락, 느린 로컬 모델, 잘못된 도구 분기, 자원 병목을 구분하기 위해서입니다. 이 PC는 Qwen을 CPU로 실행했으므로 VRAM `0`을 GPU 사용률로 해석하지 않습니다. 질문별 출처·점수·단계는 Grafana보다 Streamlit의 **내부 동작**에서 확인합니다.
+Grafana는 **LLM 중심 7개 패널**만 보여 줍니다: 채팅 결과, 전체 답변 p95 지연, Ollama 입력·출력 토큰, 단계별 Ollama p95 지연, Ollama 호출 결과, 에이전트 도구 호출, Ollama VRAM 할당. 이 지표로 답변 실패·느린 단계·토큰 비용·도구 분기를 확인합니다. 이 PC는 Qwen을 CPU로 실행했으므로 VRAM `0`은 GPU 사용률이 아닙니다. 문서·청크·수집·컨테이너 CPU/메모리 지표는 Prometheus `/metrics`에 계속 노출되며, 문서 상태는 Streamlit의 **DB 확인**, 질문별 출처·점수·단계는 **내부 동작**에서 확인합니다.
 
 ## 코드와 한계
 

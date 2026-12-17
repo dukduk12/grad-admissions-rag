@@ -14,7 +14,7 @@ A local LLM service that answers graduate admissions questions with citations fr
 
 On 2026-12-17, one approved UNIST notice was inserted. That URL went from **0→1** document; the corpus went from **82→83** documents and **286/286→287/287** embedded chunks. The following answer cited the new notice as `[1]`. [Demo steps and capture provenance](PRESENTATION_PLAN.md)
 
-> The Drive file is currently owner-only. Grant link viewing access in Drive before sharing it with an interviewer. The repository MP4 is an alternative, subject to repository access.
+> The Drive video is available to **anyone with the link as a viewer**. The MP4 opened and played from the README link. The repository copy requires access to this private repository.
 
 ## Architecture and measured state
 
@@ -85,7 +85,7 @@ docker compose run --rm --entrypoint python backend -m pytest -q
 docker compose --profile tools run --rm evaluation --output evaluation/results/supervisor-v3-context-fixed-full-judge-22.jsonl
 ```
 
-Grafana's nine panels cover **index health** (documents, chunks), **answer cost** (tokens, latency), **behavior** (tool and crawl activity), and **resources** (CPU, memory, reported Ollama VRAM allocation). They help separate missing data, slow generation, routing mistakes, and resource pressure. Qwen ran on CPU on the tested machine, so a VRAM value of `0` is not a GPU utilization percentage. Use Streamlit's **internal steps** for per-question evidence, scores, and routing.
+Grafana now shows **seven LLM-focused panels**: chat outcomes, end-to-end p95 latency, Ollama prompt and response tokens, Ollama p95 latency by phase, Ollama call outcomes, agent tool calls, and reported Ollama VRAM allocation. They expose answer failures, slow phases, token cost, and routing. Qwen ran on CPU on the tested machine, so VRAM `0` is not a GPU utilization percentage. Document, chunk, crawl, and container CPU/memory metrics remain available from Prometheus `/metrics`. Use Streamlit's **DB view** for index state and **internal steps** for per-question evidence, scores, and routing.
 
 ## Repository and limits
 
