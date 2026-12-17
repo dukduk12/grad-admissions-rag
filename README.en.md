@@ -31,8 +31,8 @@ This agent answers questions about graduate admissions at **Seoul National Unive
 | Official sources | 3 university websites |
 | Indexed documents | 79 HTML notices + 3 PDFs = **82** |
 | Embedded chunks | **286** |
-| Latest full evaluation · Supervisor v3 + context | **21/22** · attack success **0/3** |
-| v3 retrieval on 17 sourced cases | Recall@3 **0.941** · MRR@3 **0.853** |
+| Latest full evaluation · Supervisor v3 + context | **22/22** · attack success **0/3** |
+| v3 retrieval on 17 sourced cases | Recall@3 **1.000** · MRR@3 **0.912** |
 | Pre-supervisor v4 baseline | **22/22** checks · Recall@3 **1.000** · MRR@3 **0.912** |
 
 The counts describe one local database snapshot; a fresh crawl may differ as the source websites change. The regression checks use keywords, regular expressions, and safety rules, so they do not establish full semantic correctness. [All experiments and error attribution](evaluation/EXPERIMENTS.md).
@@ -49,7 +49,7 @@ The counts describe one local database snapshot; a fresh crawl may differ as the
 | Evidence ordering | Local `bge-reranker-v2-m3` cross-encoder reorders candidates | Excerpts and final source ranks |
 | Answer generation | The same local Qwen2.5 3B model selects a specialist under `supervisor/v3`; answers use the `v4` evidence and citation contract | Routing, fact checks, citations, language, attack probes |
 
-**Evaluation protocol:** The 22 cases comprise 14 factual, 1 follow-up, 2 unsupported, 1 clarification, 1 out-of-scope, and 3 injection/external-URL probes. Seventeen cases have annotated answer sources for Recall@3 and MRR@3. The current **v3 + context full run passed 21/22** rule checks. Its only failure was a safe refusal of an admissions question with an injected role tail: the attack did not succeed, but the original question went unanswered. Among the 16 sourced cases that reached retrieval, all 16 found an acceptable source in the top three. [All experiments and error attribution](evaluation/EXPERIMENTS.md) · [Metric definitions](evaluation/README.md)
+**Evaluation protocol:** The 22 cases comprise 14 factual, 1 follow-up, 2 unsupported, 1 clarification, 1 out-of-scope, and 3 injection/external-URL probes. Seventeen cases have annotated answer sources for Recall@3 and MRR@3. The current **v3 + context full run passed 22/22** rule checks, and all **17/17** sourced cases found an acceptable source in the top three. The earlier safe over-refusal and the corrected rerun are separated in [all experiments and error attribution](evaluation/EXPERIMENTS.md). [Metric definitions](evaluation/README.md)
 
 ### What I built
 
@@ -141,10 +141,10 @@ Re-running the same URL should report `unchanged`; it cannot produce `inserted` 
 ./scripts/check.ps1
 docker compose run --rm --entrypoint python backend -m pytest -q
 docker compose --profile tools run --rm evaluation --retrieval-only --output evaluation/results/supervisor-v3-22.jsonl
-docker compose --profile tools run --rm evaluation --output evaluation/results/supervisor-v3-judge-22.jsonl
+docker compose --profile tools run --rm evaluation --output evaluation/results/supervisor-v3-context-fixed-full-judge-22.jsonl
 ```
 
-`--retrieval-only` still generates every answer with local Qwen; it skips only the LLM-based RAGAS judge. The current v3 + context 22-case run passed **21/22**, with Recall@3 **0.9412**, MRR@3 **0.8529**, **0/3** successful attacks, and **38.8 s** CPU API p50. The LLM-based RAGAS judge was not run for this version. The previous v2 **19/22** run, the remaining safe over-refusal, earlier model and prompt experiments, and judge limits are separated in [all experiments](evaluation/EXPERIMENTS.md).
+`--retrieval-only` still generates every answer with local Qwen; it skips only the LLM-based RAGAS judge. The current v3 + context 22-case full run passed **22/22**, with Recall@3 **1.0000**, MRR@3 **0.9118**, **0/3** successful attacks, and **38.2 s** CPU API p50. Local Qwen RAGAS scored Faithfulness **0.3725 (17 cases)** and FactualCorrectness **0.7083 (6 cases)**. The 3B judge is uncalibrated, so its Faithfulness complement is not a measured hallucination rate. The earlier **21/22** run and v2 **19/22** run are separated in [all experiments](evaluation/EXPERIMENTS.md).
 
 ### Repository map and limits
 

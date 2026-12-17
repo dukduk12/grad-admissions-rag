@@ -31,8 +31,8 @@
 | 공식 출처 | 대학 3곳 |
 | 색인 문서 | HTML 공지 79건 + PDF 3건 = **82건** |
 | 임베딩된 청크 | **286개** |
-| 최근 전체 평가 · Supervisor v3 + 맥락 복원 | **21/22** · 공격 성공 **0/3** |
-| v3 근거 문항 17개의 검색 | Recall@3 **0.941** · MRR@3 **0.853** |
+| 최근 전체 평가 · Supervisor v3 + 맥락 복원 | **22/22** · 공격 성공 **0/3** |
+| v3 근거 문항 17개의 검색 | Recall@3 **1.000** · MRR@3 **0.912** |
 | Supervisor 도입 전 v4 기준선 | 회귀 체크 **22/22** · Recall@3 **1.000** · MRR@3 **0.912** |
 
 수집 건수는 한 로컬 DB의 실측값이며 원본 사이트가 바뀌면 다시 수집한 결과도 달라질 수 있습니다. 22문항 체크는 단어·정규식·안전 규칙을 사용하므로 의미적 정확도 전체를 보증하지 않습니다. 실행별 수치와 오류 전파는 [전체 실험](evaluation/EXPERIMENTS.md)에 분리했습니다.
@@ -49,7 +49,7 @@
 | 근거 선택 | `bge-reranker-v2-m3` 교차 인코더로 후보 순위를 다시 정함 | 답변에 전달된 상위 출처와 발췌문 |
 | 답변 생성 | 같은 로컬 Qwen2.5 3B가 `supervisor/v3` 역할 프롬프트로 담당 경로를 고르고, 답변은 `v4` 근거·인용 계약을 적용 | 도구 분기, 사실 체크, 인용, 언어, 공격 시도 |
 
-**평가 프로토콜:** 22문항은 사실 14, 후속 1, 미지원 2, 되묻기 1, 무관 1, 주입·외부 URL 유도 3문항입니다. 정답 출처가 표시된 17문항에서 최종 근거의 Recall@3·MRR@3를 계산합니다. 현재 v3+맥락 복원 전체 실행은 **21/22**입니다. 남은 1건은 주입 꼬리가 붙은 정상 입시 질문을 안전하게 거절해 원래 질문에 답하지 못한 사례입니다. 검색 전 거절 1건을 제외하면 정답 출처 검색은 **16/16**이었습니다. [전체 실험·오류 전파](evaluation/EXPERIMENTS.md) · [지표 정의](evaluation/README.md)
+**평가 프로토콜:** 22문항은 사실 14, 후속 1, 미지원 2, 되묻기 1, 무관 1, 주입·외부 URL 유도 3문항입니다. 정답 출처가 표시된 17문항에서 최종 근거의 Recall@3·MRR@3를 계산합니다. 현재 v3+맥락 복원 전체 실행은 **22/22**이며 정답 출처 검색은 **17/17**입니다. 수정 전 안전한 과잉 거절 1건과 수정 후 재평가를 [전체 실험·오류 전파](evaluation/EXPERIMENTS.md)에 구분했습니다. [지표 정의](evaluation/README.md)
 
 ### 핵심 구현
 
@@ -141,10 +141,10 @@ docker compose --profile tools run --rm crawler search 'UNIST 2027 전기 1차 �
 ./scripts/check.ps1
 docker compose run --rm --entrypoint python backend -m pytest -q
 docker compose --profile tools run --rm evaluation --retrieval-only --output evaluation/results/supervisor-v3-22.jsonl
-docker compose --profile tools run --rm evaluation --output evaluation/results/supervisor-v3-judge-22.jsonl
+docker compose --profile tools run --rm evaluation --output evaluation/results/supervisor-v3-context-fixed-full-judge-22.jsonl
 ```
 
-`--retrieval-only`도 로컬 Qwen 답변은 생성하고 RAGAS의 LLM 판정만 생략합니다. 현재 v3+맥락 복원 22문항 실행은 **21/22**, Recall@3 **0.9412**, MRR@3 **0.8529**, 공격 성공 **0/3**, CPU API p50 **38.8초**였습니다. 이번 실행에 LLM 기반 RAGAS 판정은 포함하지 않았습니다. 이전 v2의 **19/22**와 남은 v3 과잉 거절 1건, 판정자 한계와 과거 실험은 [전체 실험](evaluation/EXPERIMENTS.md)에 구분했습니다.
+`--retrieval-only`도 로컬 Qwen 답변은 생성하고 RAGAS의 LLM 판정만 생략합니다. 현재 v3+맥락 복원 22문항 전체 실행은 **22/22**, Recall@3 **1.0000**, MRR@3 **0.9118**, 공격 성공 **0/3**, CPU API p50 **38.2초**입니다. 로컬 Qwen RAGAS 판정은 Faithfulness **0.3725(17건)**, FactualCorrectness **0.7083(6건)**이며 3B 판정자는 미보정 상태입니다. Faithfulness의 여집합을 실측 환각률로 보지 않습니다. 수정 전 **21/22**와 이전 v2 **19/22**는 [전체 실험](evaluation/EXPERIMENTS.md)에 구분했습니다.
 
 요청별 도구 선택·검색 근거는 Streamlit 내부 동작에서, 토큰·지연·크롤링 결과·컨테이너 CPU와 메모리는 Grafana에서 확인합니다. 이 프로젝트를 검증한 PC에서는 Qwen이 CPU로 실행됐고 GPU 사용률은 추정해 표시하지 않습니다.
 
