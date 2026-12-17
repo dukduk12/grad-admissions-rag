@@ -1,17 +1,17 @@
 # 발표 자료 연구형 개편안
 
-2026-12-17 기준. [Figma Slides](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42)는 **Brief 5장 + 상세 19장 + 미구현 제안 1장, 총 25장**이다. 아래의 연구형 문구와 실제 화면 캡처는 반영했다. 별도 holdout, 청킹 ablation, 신규 공지 삽입 라이브 시연은 아직 실행 증거가 아니다. 발표 본문은 영어다.
+2026-12-17 기준. [Figma Slides](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42)는 **Brief 5장 + 상세 19장 + 미구현 제안 1장, 총 25장**이다. 아래의 연구형 문구와 실제 화면 캡처는 반영했다. 신규 공지 삽입→색인→인용은 [녹화 영상](presentation/evidence/demo-unist-refresh.webm)으로 확인했다. 별도 평가 holdout과 청킹 ablation은 아직 실행하지 않았다. 발표 본문은 영어다.
 
 ## 실제 반영과 캡처 출처
 
 | 장표 | 실제 증거 | 해석 범위 |
 | --- | --- | --- |
-| [12 · DB](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=34-31) | [Streamlit DB](presentation/evidence/app-database.png) | 82문서·286 임베딩 청크의 읽기 전용 현황 |
+| [12 · DB](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=34-31) | [삽입 후 DB](presentation/evidence/demo-indexed.png) | 83문서·287 임베딩 청크의 읽기 전용 현황 |
 | [18 · Grafana](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=35-73) | [Grafana](presentation/evidence/grafana-overview.png) | 최근 15분의 토큰·지연·도구·수집 지표와 사이트별 현황 |
-| [21 · 답변](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=92-106) | [실제 채팅](presentation/evidence/app-chat-answer.png), [단계 추적](presentation/evidence/app-chat-trace.png) | 한 SNU 질문의 RAG 경로와 근거 인용 사례 |
-| [22 · 검색 근거](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=92-132) | [검색 점수와 PDF 쪽수](presentation/evidence/app-retrieval.png) | 한 질문의 최종 근거 화면; 검색 품질의 일반화 아님 |
+| [21 · 답변](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=92-106) | [신규 UNIST 공지 질문](presentation/evidence/demo-answer.png) | 삽입 직후 같은 공지가 `[1]`로 인용된 RAG 답변 |
+| [22 · 검색 근거](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=92-132) | [실제 근거 패널](presentation/evidence/demo-citation.png) | 신규 HTML 공지가 1순위인 단일 사례; 검색 품질의 일반화 아님 |
 | [23 · 평가](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=92-158) | [실제 평가 화면](presentation/evidence/app-evaluation.png) | 수정 전 21/22와 수정 후 22/22의 커밋된 스냅샷 |
-| [24 · 수집](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=92-184) | [실제 수집 화면](presentation/evidence/app-crawl.png) | 현재 수집 제어·색인 수치; 신규 삽입 완료 증거는 아님 |
+| [24 · 수집](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=92-184) | [신규 삽입 결과](presentation/evidence/demo-refresh.png) | `inserted`, `embedded_chunks: 1`의 실제 결과 |
 
 캡처는 실행 중인 localhost UI에서 1600×1000 브라우저 뷰포트로 촬영했다. Figma에 배치한 화면은 동일 파일의 원본 PNG이며, 합성하거나 예시 수치를 넣지 않았다. 촬영용 임시 스크립트는 정리했다.
 
@@ -25,7 +25,7 @@
 | Brief 5 / 상세 17 | 현재 **22/22**, Recall@3 **1.0000**(n=17), MRR@3 **0.9118**(n=17), 공격 성공 **0/3**. 이전 21/22를 숨기지 않되 원인과 수정 과정을 짧게 표시 | 두 실행의 지표 표와 실패 1건의 before/after 추적 |
 | 상세 7–8 | 과제 필수 조건과 구현 증거를 대응. 제안 Airflow 구조는 구현과 분리 | 요건·증거 매트릭스, Compose 아키텍처 |
 | 상세 9 | Supervisor의 목적은 도구 선택·되묻기·범위 거절·관측 가능성. Supervisor 도입 전 v4 기준선도 22/22이므로 성능 향상 주장은 하지 않음 | `route → worker → tool → evidence → answer` 흐름과 거절·RAG 실제 trace |
-| 상세 10–12 | 3개 공식 사이트, 82문서·286청크 실측과 HTML/PDF 처리 차이, 본문 해시 기반 증분 교체. **800자/120자**는 공지 항목의 문맥을 보존하려는 휴리스틱 | 사이트별 DB 화면, 실제 공지의 청크 경계, 신규 공지 수집 전후 문서·청크 수 |
+| 상세 10–12 | 3개 공식 사이트, 시연 후 83문서·287청크 실측과 HTML/PDF 처리 차이, 본문 해시 기반 증분 교체. **800자/120자**는 공지 항목의 문맥을 보존하려는 휴리스틱 | 사이트별 DB 화면, 신규 공지 수집 전후 문서·청크 수 |
 | 상세 13 | pgvector 코사인 + PostgreSQL `simple` FTS → RRF → 교차 인코더 재랭킹. 한국어 형태소 BM25가 아니며 구성 요소별 효과는 미분리 | 한 질문의 후보 순위·최종 근거 및 재랭킹 점수 캡처 |
 | 상세 14–15 | 버전별 역할 프롬프트, 근거 인용 계약, 한영 분기, 주입 지시의 신뢰 경계, 세션 맥락 | 실제 프롬프트 diff, 한영 답변·후속 질문 trace |
 | 상세 16 | 22문항의 유형 구성과 정답 URL 주석 **17건**. 같은 문항으로 수정과 평가를 반복했으므로 **development set**으로 표시 | 문항 유형 막대그래프, 정답 URL·체크 규칙의 샘플 |
@@ -53,7 +53,7 @@ v2에서 지원 범위 질문 2건이 `reject`되어 검색 호출도 0건이었
 
 ## 캡처 수집 기준
 
-캡처는 현재 실행 중인 앱의 실제 결과만 사용하고, 서로 다른 실행 결과를 하나의 trace처럼 합치지 않는다. 실제로 확보한 화면은 Streamlit 질문·근거·도구 단계, DB 현황, 수집 제어, 평가 22/22·RAGAS, Grafana 토큰·지연·도구·수집 지표다. **수정 전 주입 문항의 화면 캡처, 신규 공지 삽입 전후 비교, 프롬프트 diff 화면은 이번 촬영에 포함하지 않았다.** 그 증거는 원시 평가 JSONL 또는 다음 라이브 시연에서 따로 보여 줘야 한다. Figma 발표 모드에서 GIF가 정지할 수 있으므로 수집 시연은 라이브 앱으로 보여 준다.
+캡처는 현재 실행 중인 앱의 실제 결과만 사용하고, 서로 다른 실행 결과를 하나의 trace처럼 합치지 않는다. 신규 공지 시연의 [전](presentation/evidence/demo-before.png)·[수집 결과](presentation/evidence/demo-refresh.png)·[DB](presentation/evidence/demo-indexed.png)·[답변](presentation/evidence/demo-answer.png)·[인용](presentation/evidence/demo-citation.png)은 한 녹화에서 이어졌다. URL 문서 수 `0→1`, 전체 `82→83`, 임베딩 `286/286→287/287`; DB에서 해당 URL의 청크 1개·임베딩 1개를 확인했다. **수정 전 주입 문항과 프롬프트 diff의 화면 캡처는 포함하지 않았다.** 평가 22/22는 시연 전 DB 스냅샷의 결과다. 영상은 README에서 열 수 있다.
 
 ## 문서 정합성 작업
 

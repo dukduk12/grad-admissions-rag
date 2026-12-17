@@ -29,13 +29,13 @@ This agent answers questions about graduate admissions at **Seoul National Unive
 | Verified local snapshot | Result |
 | --- | ---: |
 | Official sources | 3 university websites |
-| Indexed documents | 79 HTML notices + 3 PDFs = **82** |
-| Embedded chunks | **286** |
+| Indexed documents | 80 HTML notices + 3 PDFs = **83** |
+| Embedded chunks | **287** |
 | Latest full evaluation · Supervisor v3 + context + code routing rule | **22/22** · attack success **0/3** |
 | v3 retrieval on 17 sourced cases | Recall@3 **1.000** · MRR@3 **0.912** |
 | Pre-supervisor v4 baseline | **22/22** checks · Recall@3 **1.000** · MRR@3 **0.912** |
 
-The counts describe one local database snapshot; a fresh crawl may differ as the source websites change. The regression checks use keywords, regular expressions, and safety rules, so they do not establish full semantic correctness. [All experiments and error attribution](evaluation/EXPERIMENTS.md).
+The counts describe one local database after adding a UNIST notice on 2026-12-17; a fresh crawl may differ as the source websites change. The 22-question evaluation used the **earlier 82-document, 286-chunk snapshot**. Its keyword, regular-expression, and safety checks do not establish full semantic correctness. [All experiments and error attribution](evaluation/EXPERIMENTS.md).
 
 ### Research question and method
 
@@ -85,7 +85,11 @@ The chat displays the question immediately and updates the Supervisor, RAG or of
 
 ### Presentation and live demo
 
-The [Figma Slides deck](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42) starts with a **5-slide Brief** and continues with **19 technical-detail/evidence slides and one proposal slide**. Brief links jump to the relevant detail slides. The [research presentation record](PRESENTATION_PLAN.md) maps design rationale, metric definitions, golden-set limits, error propagation, and actual Streamlit, DB, and Grafana captures. The final [Airflow ETL slide](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=82-2) is an **unimplemented proposal**; the current crawler and scheduler remain in use. The [demo runbook](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=35-98) shows five checkpoints: pre-check → refresh → index → ask → observe. Its GIF appears as a static frame in Figma presenter mode, so the actual new-notice insertion must be shown in the running app.
+The [Figma Slides deck](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42) starts with a **5-slide Brief** and continues with **19 technical-detail/evidence slides and one proposal slide**. Brief links jump to the relevant detail slides. The [research presentation record](PRESENTATION_PLAN.md) maps design rationale, metric definitions, golden-set limits, error propagation, and actual Streamlit, DB, and Grafana captures. The final [Airflow ETL slide](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=82-2) is an **unimplemented proposal**; the current crawler and scheduler remain in use. The [demo runbook](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=35-98) shows five observed checkpoints: pre-check → refresh → index → ask → observe. Slides 12, 21, 22, and 24 contain captures from this run.
+
+[![Watch the live notice ingestion, indexing, and cited answer](presentation/evidence/demo-refresh.png)](presentation/evidence/demo-unist-refresh.webm)
+
+[Watch the full recording (WebM, 9.6 MB)](presentation/evidence/demo-unist-refresh.webm) · [Before/after state JSON](presentation/evidence/demo-state.json) · [Cited-answer screenshot](presentation/evidence/demo-citation.png)
 
 ### Run locally
 
@@ -119,14 +123,14 @@ Grafana uses `admin` and `GRAFANA_ADMIN_PASSWORD` from `.env`. The example envir
 
 ### Verify an incremental update
 
-One approved UNIST notice is reserved outside the initial batch for a first-time `inserted` demonstration:
+The approved UNIST notice below was **inserted during the 2026-12-17 recorded demo**. Its URL count changed from `0` to `1`; the corpus changed from `82` to `83` documents and from `286/286` to `287/287` embedded chunks. The current local database should contain one document for this URL:
 
 ```powershell
 $demoUrl = 'https://adm-g.unist.ac.kr/admg/community/notice.do?mode=view&articleNo=308605'
 docker compose exec -T db psql -U admissions -d admissions -tAc "SELECT count(*) FROM documents WHERE url='$demoUrl';"
 ```
 
-If the count is `0`, ask Streamlit to refresh that URL. Check `refresh_official_page`, `inserted`, and `embedded_chunks > 0` in the agent trace, then verify stored vectors and search:
+Streamlit's approved single-page refresh reported `action: inserted` and `embedded_chunks: 1`. The database then contained one chunk and one embedding for this URL. When asked whether missed course registration or unpaid tuition automatically withdraws registration, the answer cited this newly indexed notice as `[1]`. Recheck storage and search with:
 
 ```powershell
 docker compose exec -T db psql -U admissions -d admissions -c "SELECT d.title, count(c.id) AS chunks, count(c.embedding) AS embedded FROM documents d LEFT JOIN chunks c ON c.document_id=d.id WHERE d.url='$demoUrl' GROUP BY d.title;"

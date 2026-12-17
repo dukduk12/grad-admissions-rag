@@ -29,13 +29,13 @@
 | 로컬 검증 스냅샷 | 결과 |
 | --- | ---: |
 | 공식 출처 | 대학 3곳 |
-| 색인 문서 | HTML 공지 79건 + PDF 3건 = **82건** |
-| 임베딩된 청크 | **286개** |
+| 색인 문서 | HTML 공지 80건 + PDF 3건 = **83건** |
+| 임베딩된 청크 | **287개** |
 | 최근 전체 평가 · Supervisor v3 + 맥락 복원 + 코드 라우팅 규칙 | **22/22** · 공격 성공 **0/3** |
 | v3 근거 문항 17개의 검색 | Recall@3 **1.000** · MRR@3 **0.912** |
 | Supervisor 도입 전 v4 기준선 | 회귀 체크 **22/22** · Recall@3 **1.000** · MRR@3 **0.912** |
 
-수집 건수는 한 로컬 DB의 실측값이며 원본 사이트가 바뀌면 다시 수집한 결과도 달라질 수 있습니다. 22문항 체크는 단어·정규식·안전 규칙을 사용하므로 의미적 정확도 전체를 보증하지 않습니다. 실행별 수치와 오류 전파는 [전체 실험](evaluation/EXPERIMENTS.md)에 분리했습니다.
+수집 건수는 2026-12-17 신규 UNIST 공지 1건을 추가한 로컬 DB의 실측값이며 원본 사이트가 바뀌면 다시 수집한 결과도 달라질 수 있습니다. 22문항 평가는 **추가 전 82문서·286청크 스냅샷**에서 실행했습니다. 단어·정규식·안전 규칙을 사용하므로 의미적 정확도 전체를 보증하지 않습니다. 실행별 수치와 오류 전파는 [전체 실험](evaluation/EXPERIMENTS.md)에 분리했습니다.
 
 ### 연구 질문과 방법
 
@@ -85,7 +85,11 @@ flowchart LR
 
 ### 발표 자료와 시연
 
-[Figma Slides](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42)는 앞의 **Brief 5장**과 뒤의 **기술 상세·증거 19장 및 제안 1장**으로 구성했습니다. Brief 하단 링크에서 관련 상세 장표로 이동할 수 있습니다. [연구형 상세 기록](PRESENTATION_PLAN.md)은 설계 이유·지표 정의·골든셋 한계·오류 전파와 실제 Streamlit·DB·Grafana 캡처 출처를 정리합니다. 마지막 [Airflow ETL 분리 장표](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=82-2)는 **미구현 변경안**이며 현재 수집·스케줄러 구조를 바꾸지 않았습니다. [시연 순서도](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=35-98)는 사전 확인 → 갱신 → 색인 → 질문 → 관측의 다섯 단계입니다. Figma 발표 모드에서 GIF가 정지 화면으로 표시되므로 신규 공지 삽입은 실행 중인 앱에서 직접 보여 줘야 합니다.
+[Figma Slides](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42)는 앞의 **Brief 5장**과 뒤의 **기술 상세·증거 19장 및 제안 1장**으로 구성했습니다. Brief 하단 링크에서 관련 상세 장표로 이동할 수 있습니다. [연구형 상세 기록](PRESENTATION_PLAN.md)은 설계 이유·지표 정의·골든셋 한계·오류 전파와 실제 Streamlit·DB·Grafana 캡처 출처를 정리합니다. 마지막 [Airflow ETL 분리 장표](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=82-2)는 **미구현 변경안**이며 현재 수집·스케줄러 구조를 바꾸지 않았습니다. [시연 순서도](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=35-98)는 사전 확인 → 갱신 → 색인 → 질문 → 관측의 다섯 단계입니다. 실제 시연을 녹화했고 장표 12·21·22·24에 해당 화면을 반영했습니다.
+
+[![신규 공지 수집·색인·답변 시연 화면](presentation/evidence/demo-refresh.png)](presentation/evidence/demo-unist-refresh.webm)
+
+[전체 시연 영상 보기 (WebM, 9.6 MB)](presentation/evidence/demo-unist-refresh.webm) · [수집 전후 상태 JSON](presentation/evidence/demo-state.json) · [답변 인용 화면](presentation/evidence/demo-citation.png)
 
 ### 로컬 실행
 
@@ -119,14 +123,14 @@ Grafana 계정은 `admin`, 비밀번호는 `.env`의 `GRAFANA_ADMIN_PASSWORD`입
 
 ### 증분 수집·평가 확인
 
-다음 UNIST 공지는 초기 배치에서 제외한 시연용 URL입니다. 먼저 DB 건수가 `0`인지 확인합니다.
+아래 UNIST 공지는 2026-12-17 시연에서 **실제로 신규 삽입**했습니다. 해당 URL의 문서 수는 `0 → 1`, 전체 문서는 `82 → 83`, 임베딩 청크는 `286/286 → 287/287`이었습니다. 현재 로컬 DB에서는 URL 수가 `1`이어야 합니다.
 
 ```powershell
 $demoUrl = 'https://adm-g.unist.ac.kr/admg/community/notice.do?mode=view&articleNo=308605'
 docker compose exec -T db psql -U admissions -d admissions -tAc "SELECT count(*) FROM documents WHERE url='$demoUrl';"
 ```
 
-Streamlit에서 해당 URL의 새로고침을 요청하고 내부 단계의 `refresh_official_page`, `inserted`, `embedded_chunks > 0`을 확인합니다. 이어서 청크 수와 임베딩 수, 검색 결과의 URL을 대조합니다.
+Streamlit의 승인된 한 페이지 갱신에서 `action: inserted`, `embedded_chunks: 1`을 확인했습니다. 이어서 DB에서 해당 문서의 청크 1개와 임베딩 1개를 확인했고, “수강신청을 안 하거나 등록금을 안 내면 등록후포기가 자동 처리되나요?”라는 질문에 새 공지가 `[1]`로 인용됐습니다. 다음 명령으로 저장 상태와 검색 결과를 다시 확인할 수 있습니다.
 
 ```powershell
 docker compose exec -T db psql -U admissions -d admissions -c "SELECT d.title, count(c.id) AS chunks, count(c.embedding) AS embedded FROM documents d LEFT JOIN chunks c ON c.document_id=d.id WHERE d.url='$demoUrl' GROUP BY d.title;"
