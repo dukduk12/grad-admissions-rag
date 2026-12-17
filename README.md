@@ -87,9 +87,9 @@ flowchart LR
 
 [Figma Slides](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42)는 앞의 **Brief 5장**과 뒤의 **기술 상세·증거 19장 및 제안 1장**으로 구성했습니다. Brief 하단 링크에서 관련 상세 장표로 이동할 수 있습니다. [연구형 상세 기록](PRESENTATION_PLAN.md)은 설계 이유·지표 정의·골든셋 한계·오류 전파와 실제 Streamlit·DB·Grafana 캡처 출처를 정리합니다. 마지막 [Airflow ETL 분리 장표](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=82-2)는 **미구현 변경안**이며 현재 수집·스케줄러 구조를 바꾸지 않았습니다. [시연 순서도](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=35-98)는 사전 확인 → 갱신 → 색인 → 질문 → 관측의 다섯 단계입니다. 실제 시연을 녹화했고 장표 12·21·22·24에 해당 화면을 반영했습니다.
 
-[![신규 공지 수집·색인·답변 시연 화면](presentation/evidence/demo-refresh.png)](presentation/evidence/demo-unist-refresh.webm)
+[![신규 공지 수집·색인·답변 시연 화면](presentation/evidence/demo-refresh.png)](https://drive.google.com/file/d/13uxiSBIuc_wRMbQrz5bY5nUO1HXNKvJr/view?usp=drivesdk)
 
-[전체 시연 영상 보기 (WebM, 9.6 MB)](presentation/evidence/demo-unist-refresh.webm) · [수집 전후 상태 JSON](presentation/evidence/demo-state.json) · [답변 인용 화면](presentation/evidence/demo-citation.png)
+[Google Drive에서 시연 영상 보기](https://drive.google.com/file/d/13uxiSBIuc_wRMbQrz5bY5nUO1HXNKvJr/view?usp=drivesdk) · [저장소 영상 파일 (WebM, 9.6 MB)](presentation/evidence/demo-unist-refresh.webm) · [수집 전후 상태 JSON](presentation/evidence/demo-state.json) · [답변 인용 화면](presentation/evidence/demo-citation.png)
 
 ### 로컬 실행
 

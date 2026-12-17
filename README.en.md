@@ -87,9 +87,9 @@ The chat displays the question immediately and updates the Supervisor, RAG or of
 
 The [Figma Slides deck](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42) starts with a **5-slide Brief** and continues with **19 technical-detail/evidence slides and one proposal slide**. Brief links jump to the relevant detail slides. The [research presentation record](PRESENTATION_PLAN.md) maps design rationale, metric definitions, golden-set limits, error propagation, and actual Streamlit, DB, and Grafana captures. The final [Airflow ETL slide](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=82-2) is an **unimplemented proposal**; the current crawler and scheduler remain in use. The [demo runbook](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=35-98) shows five observed checkpoints: pre-check → refresh → index → ask → observe. Slides 12, 21, 22, and 24 contain captures from this run.
 
-[![Watch the live notice ingestion, indexing, and cited answer](presentation/evidence/demo-refresh.png)](presentation/evidence/demo-unist-refresh.webm)
+[![Watch the live notice ingestion, indexing, and cited answer](presentation/evidence/demo-refresh.png)](https://drive.google.com/file/d/13uxiSBIuc_wRMbQrz5bY5nUO1HXNKvJr/view?usp=drivesdk)
 
-[Watch the full recording (WebM, 9.6 MB)](presentation/evidence/demo-unist-refresh.webm) · [Before/after state JSON](presentation/evidence/demo-state.json) · [Cited-answer screenshot](presentation/evidence/demo-citation.png)
+[Watch on Google Drive](https://drive.google.com/file/d/13uxiSBIuc_wRMbQrz5bY5nUO1HXNKvJr/view?usp=drivesdk) · [Repository video file (WebM, 9.6 MB)](presentation/evidence/demo-unist-refresh.webm) · [Before/after state JSON](presentation/evidence/demo-state.json) · [Cited-answer screenshot](presentation/evidence/demo-citation.png)
 
 ### Run locally
 
