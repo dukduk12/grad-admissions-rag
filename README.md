@@ -85,7 +85,7 @@ flowchart LR
 
 ### 발표 자료와 시연
 
-[Figma Slides](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42)는 앞의 **Brief 5장**과 뒤의 **기술 상세·제안 16장**으로 구성했습니다. Brief 하단 링크에서 관련 상세 장표로 이동할 수 있습니다. [연구형 상세 개편안](PRESENTATION_PLAN.md)은 설계 이유·지표 정의·골든셋 한계·오류 전파와 실제 캡처 배치를 정리합니다. 마지막 [Airflow ETL 분리 장표](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=82-2)는 **미구현 변경안**이며 현재 수집·스케줄러 구조를 바꾸지 않았습니다. [시연 순서도](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=35-98)는 사전 확인 → 갱신 → 색인 → 질문 → 관측의 다섯 단계입니다. Figma 발표 모드에서 GIF가 정지 화면으로 표시되므로 신규 공지 삽입은 실행 중인 앱에서 직접 보여 줘야 합니다.
+[Figma Slides](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42)는 앞의 **Brief 5장**과 뒤의 **기술 상세·증거 19장 및 제안 1장**으로 구성했습니다. Brief 하단 링크에서 관련 상세 장표로 이동할 수 있습니다. [연구형 상세 기록](PRESENTATION_PLAN.md)은 설계 이유·지표 정의·골든셋 한계·오류 전파와 실제 Streamlit·DB·Grafana 캡처 출처를 정리합니다. 마지막 [Airflow ETL 분리 장표](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=82-2)는 **미구현 변경안**이며 현재 수집·스케줄러 구조를 바꾸지 않았습니다. [시연 순서도](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=35-98)는 사전 확인 → 갱신 → 색인 → 질문 → 관측의 다섯 단계입니다. Figma 발표 모드에서 GIF가 정지 화면으로 표시되므로 신규 공지 삽입은 실행 중인 앱에서 직접 보여 줘야 합니다.
 
 ### 로컬 실행
 

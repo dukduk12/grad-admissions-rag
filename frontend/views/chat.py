@@ -66,7 +66,11 @@ def render():
                 for step in turn.get("steps", []):
                     st.markdown(f"**{step['tool']}** · {step['duration_ms']} ms")
                     st.caption(step["reason"])
-                    st.json(step["result"], expanded=False)
+                    result = step["result"]
+                    if isinstance(result, (dict, list)):
+                        st.json(result, expanded=False)
+                    else:
+                        st.code(str(result))
                 usage = turn.get("usage", {})
                 if usage:
                     st.caption(f"입력 토큰 {usage.get('prompt_eval_count', 0)} · 출력 토큰 {usage.get('eval_count', 0)}")
