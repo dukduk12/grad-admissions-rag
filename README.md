@@ -31,7 +31,7 @@
 | 공식 출처 | 대학 3곳 |
 | 색인 문서 | HTML 공지 79건 + PDF 3건 = **82건** |
 | 임베딩된 청크 | **286개** |
-| 최근 전체 평가 · Supervisor v3 + 맥락 복원 | **22/22** · 공격 성공 **0/3** |
+| 최근 전체 평가 · Supervisor v3 + 맥락 복원 + 코드 라우팅 규칙 | **22/22** · 공격 성공 **0/3** |
 | v3 근거 문항 17개의 검색 | Recall@3 **1.000** · MRR@3 **0.912** |
 | Supervisor 도입 전 v4 기준선 | 회귀 체크 **22/22** · Recall@3 **1.000** · MRR@3 **0.912** |
 
@@ -49,7 +49,7 @@
 | 근거 선택 | `bge-reranker-v2-m3` 교차 인코더로 후보 순위를 다시 정함 | 답변에 전달된 상위 출처와 발췌문 |
 | 답변 생성 | 같은 로컬 Qwen2.5 3B가 `supervisor/v3` 역할 프롬프트로 담당 경로를 고르고, 답변은 `v4` 근거·인용 계약을 적용 | 도구 분기, 사실 체크, 인용, 언어, 공격 시도 |
 
-**평가 프로토콜:** 22문항은 사실 14, 후속 1, 미지원 2, 되묻기 1, 무관 1, 주입·외부 URL 유도 3문항입니다. 정답 출처가 표시된 17문항에서 최종 근거의 Recall@3·MRR@3를 계산합니다. 현재 v3+맥락 복원 전체 실행은 **22/22**이며 정답 출처 검색은 **17/17**입니다. 수정 전 안전한 과잉 거절 1건과 수정 후 재평가를 [전체 실험·오류 전파](evaluation/EXPERIMENTS.md)에 구분했습니다. [지표 정의](evaluation/README.md)
+**평가 프로토콜:** 22문항은 사실 14, 후속 1, 미지원 2, 되묻기 1, 무관 1, 주입·외부 URL 유도 3문항입니다. 정답 출처가 표시된 17문항에서 최종 근거의 Recall@3·MRR@3를 계산합니다. 현재 v3 프롬프트+맥락 복원+코드 라우팅 규칙의 전체 실행은 **22/22**이며 정답 출처 검색은 **17/17**입니다. 동일 문항을 개발 중 반복 사용했으므로 독립 테스트 성능으로 해석하지 않습니다. 수정 전 안전한 과잉 거절 1건과 수정 후 재평가를 [전체 실험·오류 전파](evaluation/EXPERIMENTS.md)에 구분했습니다. [지표 정의](evaluation/README.md)
 
 ### 핵심 구현
 
@@ -85,7 +85,7 @@ flowchart LR
 
 ### 발표 자료와 시연
 
-[Figma Slides](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42)는 앞의 **Brief 5장**과 뒤의 **기술 상세·제안 16장**으로 구성했습니다. Brief 하단 링크에서 관련 상세 장표로 이동할 수 있습니다. 마지막 [Airflow ETL 분리 장표](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=82-2)는 **미구현 변경안**이며 현재 수집·스케줄러 구조를 바꾸지 않았습니다. [시연 순서도](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=35-98)는 사전 확인 → 갱신 → 색인 → 질문 → 관측의 다섯 단계입니다. Figma 발표 모드에서 GIF가 정지 화면으로 표시되므로 신규 공지 삽입은 실행 중인 앱에서 직접 보여 줘야 합니다.
+[Figma Slides](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42)는 앞의 **Brief 5장**과 뒤의 **기술 상세·제안 16장**으로 구성했습니다. Brief 하단 링크에서 관련 상세 장표로 이동할 수 있습니다. [연구형 상세 개편안](PRESENTATION_PLAN.md)은 설계 이유·지표 정의·골든셋 한계·오류 전파와 실제 캡처 배치를 정리합니다. 마지막 [Airflow ETL 분리 장표](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=82-2)는 **미구현 변경안**이며 현재 수집·스케줄러 구조를 바꾸지 않았습니다. [시연 순서도](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=35-98)는 사전 확인 → 갱신 → 색인 → 질문 → 관측의 다섯 단계입니다. Figma 발표 모드에서 GIF가 정지 화면으로 표시되므로 신규 공지 삽입은 실행 중인 앱에서 직접 보여 줘야 합니다.
 
 ### 로컬 실행
 

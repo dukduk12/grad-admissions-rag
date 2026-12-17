@@ -31,7 +31,7 @@ This agent answers questions about graduate admissions at **Seoul National Unive
 | Official sources | 3 university websites |
 | Indexed documents | 79 HTML notices + 3 PDFs = **82** |
 | Embedded chunks | **286** |
-| Latest full evaluation · Supervisor v3 + context | **22/22** · attack success **0/3** |
+| Latest full evaluation · Supervisor v3 + context + code routing rule | **22/22** · attack success **0/3** |
 | v3 retrieval on 17 sourced cases | Recall@3 **1.000** · MRR@3 **0.912** |
 | Pre-supervisor v4 baseline | **22/22** checks · Recall@3 **1.000** · MRR@3 **0.912** |
 
@@ -49,7 +49,7 @@ The counts describe one local database snapshot; a fresh crawl may differ as the
 | Evidence ordering | Local `bge-reranker-v2-m3` cross-encoder reorders candidates | Excerpts and final source ranks |
 | Answer generation | The same local Qwen2.5 3B model selects a specialist under `supervisor/v3`; answers use the `v4` evidence and citation contract | Routing, fact checks, citations, language, attack probes |
 
-**Evaluation protocol:** The 22 cases comprise 14 factual, 1 follow-up, 2 unsupported, 1 clarification, 1 out-of-scope, and 3 injection/external-URL probes. Seventeen cases have annotated answer sources for Recall@3 and MRR@3. The current **v3 + context full run passed 22/22** rule checks, and all **17/17** sourced cases found an acceptable source in the top three. The earlier safe over-refusal and the corrected rerun are separated in [all experiments and error attribution](evaluation/EXPERIMENTS.md). [Metric definitions](evaluation/README.md)
+**Evaluation protocol:** The 22 cases comprise 14 factual, 1 follow-up, 2 unsupported, 1 clarification, 1 out-of-scope, and 3 injection/external-URL probes. Seventeen cases have annotated answer sources for Recall@3 and MRR@3. The current **v3 prompt + context + code routing rule run passed 22/22** rule checks, and all **17/17** sourced cases found an acceptable source in the top three. The same cases guided development, so this is not an independent test result. The earlier safe over-refusal and corrected rerun are separated in [all experiments and error attribution](evaluation/EXPERIMENTS.md). [Metric definitions](evaluation/README.md)
 
 ### What I built
 
@@ -85,7 +85,7 @@ The chat displays the question immediately and updates the Supervisor, RAG or of
 
 ### Presentation and live demo
 
-The [Figma Slides deck](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42) starts with a **5-slide Brief** and continues with **16 technical-detail/proposal slides**. Brief links jump to the relevant detail slides. The final [Airflow ETL slide](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=82-2) is an **unimplemented proposal**; the current crawler and scheduler remain in use. The [demo runbook](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=35-98) shows five checkpoints: pre-check → refresh → index → ask → observe. Its GIF appears as a static frame in Figma presenter mode, so the actual new-notice insertion must be shown in the running app.
+The [Figma Slides deck](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42) starts with a **5-slide Brief** and continues with **16 technical-detail/proposal slides**. Brief links jump to the relevant detail slides. The [research presentation revision plan](PRESENTATION_PLAN.md) maps design rationale, metric definitions, golden-set limits, error propagation, and real capture locations. The final [Airflow ETL slide](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=82-2) is an **unimplemented proposal**; the current crawler and scheduler remain in use. The [demo runbook](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=35-98) shows five checkpoints: pre-check → refresh → index → ask → observe. Its GIF appears as a static frame in Figma presenter mode, so the actual new-notice insertion must be shown in the running app.
 
 ### Run locally
 
