@@ -85,6 +85,29 @@ def test_followup_keeps_previous_year_and_topic():
     assert knowledge.last_query == "UNIST 2027학년도 전기 원서접수 기간은?"
 
 
+def test_followup_search_trace_exposes_resolved_context():
+    agent = AdmissionsAgent(FakeKnowledge(), FakeModel())
+    history = [{"role": "user", "content": "서울대 2027학년도 전기 원서접수 기간은?"}]
+    result = agent.run("그럼 UNIST는?", "test", history)
+    assert result["steps"][1]["tool"] == "context_resolve"
+    assert result["steps"][1]["result"]["query"] == "UNIST 2027학년도 전기 원서접수 기간은?"
+
+
+def test_cross_language_followup_searches_prior_topic_but_answers_in_current_language():
+    knowledge = FakeKnowledge()
+
+    class CaptureModel(FakeModel):
+        def answer(self, question, history, evidence):
+            assert question == "What about UNIST?"
+            assert history[0]["content"] == "서울대 2027학년도 전기 원서접수 기간은?"
+            return "The official notice contains the application window. [1]", {}
+
+    history = [{"role": "user", "content": "서울대 2027학년도 전기 원서접수 기간은?"},
+               {"role": "assistant", "content": "공식 일정입니다. [1]"}]
+    AdmissionsAgent(knowledge, CaptureModel()).run("What about UNIST?", "test", history)
+    assert knowledge.last_query == "UNIST 2027학년도 전기 원서접수 기간은?"
+
+
 def test_general_pdf_eligibility_prioritizes_requirements_page():
     pdf = Evidence(source="unist", title="2027 전기 1차 모집요강", url="https://example.org/guide.pdf",
                    snippet="장학생 설명\n지원 자격\n석사과정: 학사학위\n박사과정: 석사학위\n지원자 유의사항\n기타",

@@ -10,6 +10,7 @@ from langgraph.graph import END, START, StateGraph
 from ..domain.models import Evidence, KnowledgePort, ModelPort
 from ..domain.language import is_english, localize_weekdays
 from ..domain.question import admissions_question
+from ..domain.context import resolve_followup
 
 
 URL = re.compile(r"https://[^\s<>\]\)]+")
@@ -17,6 +18,8 @@ YEAR = re.compile(r"20\d{2}")
 SCHOOL = re.compile(r"서울대|서울대학교|고려대|고려대학교|UNIST|SNU|Seoul National|Korea University", re.I)
 REFRESH = re.compile(r"갱신|재수집|수집해|새로고침|다시\s*읽|다시\s*가져|refresh|re-crawl|update", re.I)
 OFFTOPIC = re.compile(r"\b(?:cafeteria|lunch|menu|weather|stock price|restaurants?|dining)\b|급식|식당|음식점|맛집|날씨", re.I)
+
+
 def asked_year(text: str):
     return YEAR.search(URL.sub("", text))
 
@@ -96,21 +99,23 @@ class AdmissionsAgent:
                 tool, args, reason, usage = "search_kb", {"query": question}, f"Router unavailable; safe search fallback ({type(exc).__name__})", {}
             if tool == "refresh_official_page" and not (REFRESH.search(question) and URL.search(question)):
                 tool, args, reason = "search_kb", {"query": question}, "No explicit official URL; search existing evidence"
-        if tool == "search_kb" and history and re.search(r"^(그럼|그러면|what about|how about|and )", question, re.I):
-            current_school = SCHOOL.search(question)
-            previous_questions = [m["content"] for m in history if m.get("role") == "user"]
-            if current_school and previous_questions:
-                previous = previous_questions[-1]
-                contextual = SCHOOL.sub(current_school.group(0), previous, count=1)
-                if contextual != previous:
-                    args["query"] = contextual
-                    reason = "Carry forward the previous admission topic and year for this school"
+        contextual = resolve_followup(question, history) if tool == "search_kb" else question
+        if contextual != question:
+            args["query"] = contextual
+            reason = "Carry forward the prior admission context into this follow-up"
         if tool == "search_kb" and not isinstance(args.get("query"), str):
             args["query"] = question
         elapsed = int((time.monotonic() - started) * 1000)
         step = {"tool": "route", "reason": reason, "duration_ms": elapsed, "result": tool}
+        steps = [step]
+        if contextual != question:
+            steps.append({"tool": "context_resolve", "reason": "Recover school, year, and topic from session history",
+                          "duration_ms": 0, "result": {"query": contextual}})
+            self.knowledge.log_step(state["session_id"], "context_resolve",
+                                    "Recover school, year, and topic from session history", 0,
+                                    {"query": contextual})
         self.knowledge.log_step(state["session_id"], "route", reason, elapsed, {"selected": tool})
-        return {"tool": tool, "args": args, "reason": reason, "steps": [step], "usage": usage}
+        return {"tool": tool, "args": args, "reason": reason, "steps": steps, "usage": usage}
 
     def _execute(self, state):
         name = state["tool"]
@@ -196,9 +201,11 @@ class AdmissionsAgent:
         state.get("progress", lambda *_: None)("answer", "공식 근거를 바탕으로 로컬 Qwen이 답변을 생성하고 있습니다")
         try:
             carry_forward = state.get("reason", "").startswith("Carry forward")
-            answer_question = (str(state.get("args", {}).get("query") or question)
-                               if carry_forward or admissions_question(question) != question else question)
-            answer_history = [] if carry_forward else state.get("history", [])
+            resolved = str(state.get("args", {}).get("query") or question)
+            same_language = is_english(resolved) == english
+            answer_question = (resolved if carry_forward and same_language else
+                               admissions_question(question) if admissions_question(question) != question else question)
+            answer_history = [] if carry_forward and same_language else state.get("history", [])
             answer, usage = self.model.answer(answer_question, answer_history, evidence)
             answer = localize_weekdays(answer, english)
             answer = complete_grounded_item_list(question, answer, evidence)

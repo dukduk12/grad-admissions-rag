@@ -16,7 +16,7 @@ def render():
         st.error(f"평가 결과 조회 실패: {exc}")
         return
     st.caption(f"평가 기준일 {report['measured_at']} · {report['dataset_cases']}문항 · 답변 {report['active_prompt_version']} · Supervisor {report['supervisor_prompt_version']}")
-    st.info("맨 위 행은 Supervisor v2의 22문항 전체 재평가입니다. 현재 기본 v3는 언어·분기 smoke만 확인했으며 전체 점수는 아직 없습니다. 실패 문항과 해석은 evaluation/RESULTS.md에 기록했습니다.")
+    st.info("맨 위 행은 Supervisor v3와 맥락 복원을 적용한 22문항 전체 실행입니다. Qwen 답변은 생성했지만 LLM 기반 RAGAS 판정은 생략했습니다. 이전 v2의 RAGAS 점수와 단계별 오류 분석은 evaluation/EXPERIMENTS.md에 구분했습니다.")
     rows = []
     for run in report["runs"]:
         rows.append({"실험": run["name"], "모델": run["model"], "답변": run["prompt_version"],
@@ -29,7 +29,7 @@ def render():
     st.caption(report["methodology"])
 
     judge = report["judge"]
-    st.subheader("RAGAS 로컬 판정")
+    st.subheader(f"RAGAS 로컬 판정 · Supervisor {judge['supervisor_prompt_version']} 과거 실행")
     a, b, c = st.columns(3)
     a.metric("판정 사례", judge["cases"])
     b.metric("FactualCorrectness", judge["factual_correctness_mean"])

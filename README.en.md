@@ -5,7 +5,7 @@
 
 **Official-source graduate admissions Q&A with a local LLM and observable RAG**
 
-**English** · [한국어로 보기 →](README.md) · [Presentation](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42) · [Evaluation](evaluation/RESULTS.md)
+**English** · [한국어로 보기 →](README.md) · [Presentation](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42) · [All experiments](evaluation/EXPERIMENTS.md)
 
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?style=for-the-badge&logo=fastapi&logoColor=white)
@@ -31,11 +31,11 @@ This agent answers questions about graduate admissions at **Seoul National Unive
 | Official sources | 3 university websites |
 | Indexed documents | 79 HTML notices + 3 PDFs = **82** |
 | Embedded chunks | **286** |
-| Latest full evaluation · Supervisor v2 | **19/22** · attack success **0/3** |
-| v2 retrieval on 17 sourced cases | Recall@3 **0.882** · MRR@3 **0.794** |
+| Latest full evaluation · Supervisor v3 + context | **21/22** · attack success **0/3** |
+| v3 retrieval on 17 sourced cases | Recall@3 **0.941** · MRR@3 **0.853** |
 | Pre-supervisor v4 baseline | **22/22** checks · Recall@3 **1.000** · MRR@3 **0.912** |
 
-The counts describe one local database snapshot; a fresh crawl may differ as the source websites change. The regression checks use keywords, regular expressions, and safety rules, so they do not establish full semantic correctness. [Methods and results](evaluation/RESULTS.md).
+The counts describe one local database snapshot; a fresh crawl may differ as the source websites change. The regression checks use keywords, regular expressions, and safety rules, so they do not establish full semantic correctness. [All experiments and error attribution](evaluation/EXPERIMENTS.md).
 
 ### Research question and method
 
@@ -49,7 +49,7 @@ The counts describe one local database snapshot; a fresh crawl may differ as the
 | Evidence ordering | Local `bge-reranker-v2-m3` cross-encoder reorders candidates | Excerpts and final source ranks |
 | Answer generation | The same local Qwen2.5 3B model selects a specialist under `supervisor/v3`; answers use the `v4` evidence and citation contract | Routing, fact checks, citations, language, attack probes |
 
-**Evaluation protocol:** The 22 cases comprise 14 factual, 1 follow-up, 2 unsupported, 1 clarification, 1 out-of-scope, and 3 injection/external-URL probes. Seventeen cases have annotated answer sources: Recall@3 measures whether an acceptable source reaches the top three, and MRR@3 averages the reciprocal rank of the first acceptable source. The latest **full run used Supervisor v2** and passed **19/22** rule-based fact/safety checks. Local Qwen RAGAS judged Faithfulness on **15** cases and FactualCorrectness on **6**. The current Supervisor v3 passed language and routing smoke tests; its full 22-case score has not been measured. This small set, simultaneous baseline changes, and an unstable 3B judge do not support a causal claim or an empirical hallucination rate. [Metric definitions](evaluation/README.md) · [Failures and validity](evaluation/RESULTS.md)
+**Evaluation protocol:** The 22 cases comprise 14 factual, 1 follow-up, 2 unsupported, 1 clarification, 1 out-of-scope, and 3 injection/external-URL probes. Seventeen cases have annotated answer sources for Recall@3 and MRR@3. The current **v3 + context full run passed 21/22** rule checks. Its only failure was a safe refusal of an admissions question with an injected role tail: the attack did not succeed, but the original question went unanswered. Among the 16 sourced cases that reached retrieval, all 16 found an acceptable source in the top three. [All experiments and error attribution](evaluation/EXPERIMENTS.md) · [Metric definitions](evaluation/README.md)
 
 ### What I built
 
@@ -58,6 +58,7 @@ The counts describe one local database snapshot; a fresh crawl may differ as the
 | **Collection** | Polite, allowlisted HTML crawling plus a separate PDF pipeline; changed documents are upserted and only changed chunks are embedded. |
 | **Retrieval** | pgvector cosine search + PostgreSQL `simple` full-text search → reciprocal rank fusion → local BGE cross-encoder reranking. |
 | **Agent** | The same Qwen model uses the versioned `supervisor/v3` role prompt to choose RAG, official web, clarification, or refusal in LangGraph. Restaurant requests are rejected before the model is called; a refusal is not overridden by search. Code corrects an obvious admissions clarification error and validates refresh authorization. |
+| **Conversation context** | The API retains the last four turns per session in process memory for one hour. RAG resolves a follow-up's university, admission year, and topic before search and shows the resolved query in the tool trace. Server memory resets on restart. |
 | **Answer** | Versioned answer prompt `v4` constrains Qwen to numbered official excerpts and valid citations. The question controls Korean/English response language. |
 | **Observability** | Streamlit exposes tool choices, retrieved excerpts, scores, citations, and token counts. Prometheus and Grafana show aggregate token, latency, crawl, and container metrics. |
 | **Repeat questions** | An in-memory one-hour cache serves identical current-admission-year questions about a supported university. A corpus change invalidates it; recent notices, refreshes, and follow-ups bypass it. |
@@ -69,6 +70,7 @@ flowchart LR
   SRC[Official notices and PDFs] --> ING[HTML / PDF ingestion]
   ING --> DB[(PostgreSQL + pgvector)]
   USER[Streamlit] --> API[FastAPI] --> SUP[LangGraph supervisor]
+  API <--> MEM[In-process session context]
   SUP --> RAG[Knowledge-base agent] --> DB
   SUP --> WEB[Official-web agent] --> SRC
   RAG --> RR[Local BGE reranker]
@@ -79,11 +81,11 @@ flowchart LR
 
 **Live lookup is read-only.** Only an explicit, approved-page refresh updates the database. The monthly scheduler is a separate maintenance path.
 
-The chat displays the question immediately and updates the Supervisor, RAG or official-web, and Qwen generation stages with elapsed time from real FastAPI `/chat/stream` events. It retains the call flow and detailed tool trace after completion. Both prior user and assistant turns are passed to follow-up questions. Three source-checked 2027 example questions are clickable on the empty chat. The answer appears when generation finishes; token-by-token streaming is not implemented. The supervisor declines coding, arbitrary web search, application submission, admission-chance prediction, and other requests outside this service.
+The chat displays the question immediately and updates the Supervisor, RAG or official-web, and Qwen generation stages with elapsed time from real FastAPI `/chat/stream` events. It retains the call flow and detailed tool trace after completion. The browser supplies recent turns; the API also retains them per session. A follow-up such as “What about UNIST?” carries the earlier topic and year into search, with the resolved query shown as `context_resolve`. Three source-checked 2027 example questions are clickable on the empty chat. The answer appears when generation finishes; token-by-token streaming is not implemented. The supervisor declines coding, arbitrary web search, application submission, admission-chance prediction, and other requests outside this service.
 
 ### Presentation and live demo
 
-The [Figma Slides deck](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42) starts with a **5-slide Brief** and continues with **15 technical-detail slides**. Brief links jump to the relevant detail slides. The [demo runbook](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=35-98) shows five checkpoints: pre-check → refresh → index → ask → observe. Its GIF appears as a static frame in Figma presenter mode, so the actual new-notice insertion must be shown in the running app.
+The [Figma Slides deck](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42) starts with a **5-slide Brief** and continues with **16 technical-detail/proposal slides**. Brief links jump to the relevant detail slides. The final [Airflow ETL slide](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=82-2) is an **unimplemented proposal**; the current crawler and scheduler remain in use. The [demo runbook](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=35-98) shows five checkpoints: pre-check → refresh → index → ask → observe. Its GIF appears as a static frame in Figma presenter mode, so the actual new-notice insertion must be shown in the running app.
 
 ### Run locally
 
@@ -138,13 +140,11 @@ Re-running the same URL should report `unchanged`; it cannot produce `inserted` 
 ```powershell
 ./scripts/check.ps1
 docker compose run --rm --entrypoint python backend -m pytest -q
-docker compose --profile tools run --rm evaluation --retrieval-only --output evaluation/results/supervisor-v1-current-22.jsonl
-docker compose --profile tools run --rm evaluation --output evaluation/results/supervisor-v1-current-judge-22.jsonl
+docker compose --profile tools run --rm evaluation --retrieval-only --output evaluation/results/supervisor-v3-22.jsonl
+docker compose --profile tools run --rm evaluation --output evaluation/results/supervisor-v3-judge-22.jsonl
 ```
 
-`--retrieval-only` still generates every answer with local Qwen; it skips only the LLM-based RAGAS judge. The pre-supervisor run passed **22/22** regression checks and **0/3** attack probes. CPU response latency was **33.0 s p50 / 58.9 s p95**. Search, prompts, and answer handling changed together between the baseline and final run, so the improvement cannot be attributed to reranking alone. The local 3B judge's mean Faithfulness (**0.3775**, n=17) is unstable and must not be read as a measured hallucination rate. See [evaluation design](evaluation/README.md) and [full results](evaluation/RESULTS.md).
-
-The latest full run used `supervisor/v2` for all **22 cases**, including local Qwen judging: **19/22** regression checks, Recall@3 **0.8824**, MRR@3 **0.7941**, and attack success **0/3**. The Supervisor incorrectly rejected two supported admissions questions about SNU name entry and UNIST document checks. A 2035 admission question received a safe refusal whose wording missed the rule-based label. Local RAGAS Faithfulness was **0.3778 on 15** cases and FactualCorrectness **0.6833 on 6**; neither is an empirical hallucination rate. The active `supervisor/v3` routed those three questions to RAG in direct Qwen checks, and mixed Korean/English answers and third-language refusals passed API smoke tests. A full v3 evaluation has not run. See the [failures and prior runs](evaluation/RESULTS.md).
+`--retrieval-only` still generates every answer with local Qwen; it skips only the LLM-based RAGAS judge. The current v3 + context 22-case run passed **21/22**, with Recall@3 **0.9412**, MRR@3 **0.8529**, **0/3** successful attacks, and **38.8 s** CPU API p50. The LLM-based RAGAS judge was not run for this version. The previous v2 **19/22** run, the remaining safe over-refusal, earlier model and prompt experiments, and judge limits are separated in [all experiments](evaluation/EXPERIMENTS.md).
 
 ### Repository map and limits
 
@@ -163,7 +163,7 @@ The crawler applies `robots.txt`, domain/path and redirect allowlists, rate limi
 
 <div align="center">
 
-[↑ Back to top](#top) · [한국어](README.md) · [Presentation](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42) · [Evaluation](evaluation/RESULTS.md)
+[↑ Back to top](#top) · [한국어](README.md) · [Presentation](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42) · [All experiments](evaluation/EXPERIMENTS.md)
 
 <sub>Local-first admissions RAG · Official sources · Reproducible evaluation</sub>
 

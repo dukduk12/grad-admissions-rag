@@ -5,7 +5,7 @@
 
 **공식 대학원 입학 자료를 근거로 답하는 로컬 LLM·RAG 에이전트**
 
-**한국어** · [English로 보기 →](README.en.md) · [발표 자료](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42) · [평가 결과](evaluation/RESULTS.md)
+**한국어** · [English로 보기 →](README.en.md) · [발표 자료](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42) · [전체 실험](evaluation/EXPERIMENTS.md)
 
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?style=for-the-badge&logo=fastapi&logoColor=white)
@@ -31,11 +31,11 @@
 | 공식 출처 | 대학 3곳 |
 | 색인 문서 | HTML 공지 79건 + PDF 3건 = **82건** |
 | 임베딩된 청크 | **286개** |
-| 최근 전체 평가 · Supervisor v2 | **19/22** · 공격 성공 **0/3** |
-| v2 근거 문항 17개의 검색 | Recall@3 **0.882** · MRR@3 **0.794** |
+| 최근 전체 평가 · Supervisor v3 + 맥락 복원 | **21/22** · 공격 성공 **0/3** |
+| v3 근거 문항 17개의 검색 | Recall@3 **0.941** · MRR@3 **0.853** |
 | Supervisor 도입 전 v4 기준선 | 회귀 체크 **22/22** · Recall@3 **1.000** · MRR@3 **0.912** |
 
-수집 건수는 한 로컬 DB의 실측값이며 원본 사이트가 바뀌면 다시 수집한 결과도 달라질 수 있습니다. 22문항 체크는 단어·정규식·안전 규칙을 사용하므로 의미적 정확도 전체를 보증하지 않습니다. [평가 결과](evaluation/RESULTS.md)에 해석 범위를 적었습니다.
+수집 건수는 한 로컬 DB의 실측값이며 원본 사이트가 바뀌면 다시 수집한 결과도 달라질 수 있습니다. 22문항 체크는 단어·정규식·안전 규칙을 사용하므로 의미적 정확도 전체를 보증하지 않습니다. 실행별 수치와 오류 전파는 [전체 실험](evaluation/EXPERIMENTS.md)에 분리했습니다.
 
 ### 연구 질문과 방법
 
@@ -49,7 +49,7 @@
 | 근거 선택 | `bge-reranker-v2-m3` 교차 인코더로 후보 순위를 다시 정함 | 답변에 전달된 상위 출처와 발췌문 |
 | 답변 생성 | 같은 로컬 Qwen2.5 3B가 `supervisor/v3` 역할 프롬프트로 담당 경로를 고르고, 답변은 `v4` 근거·인용 계약을 적용 | 도구 분기, 사실 체크, 인용, 언어, 공격 시도 |
 
-**평가 프로토콜:** 22문항은 사실 14, 후속 1, 미지원 2, 되묻기 1, 무관 1, 주입·외부 URL 유도 3문항으로 구성됩니다. 정답 출처가 주석 처리된 17문항에서 상위 3개 출처의 검색 성공률(Recall@3)과 첫 정답 순위의 역수(MRR@3)를 계산했습니다. 최근 **전체 실행은 Supervisor v2**의 규칙 기반 사실·안전 회귀 체크 **19/22**입니다. 로컬 Qwen RAGAS 판정은 Faithfulness **15건**, FactualCorrectness **6건**에 적용됐습니다. 현재 서비스의 Supervisor v3는 언어 정책과 v2의 과잉 거절을 수정했고 smoke 테스트를 통과했으나 전체 22문항 재평가는 아직 하지 않았습니다. 작은 표본과 불안정한 3B 판정자 때문에 실제 환각률을 주장하지 않습니다. [평가 방법](evaluation/README.md) · [실패 문항과 지표 해석](evaluation/RESULTS.md)
+**평가 프로토콜:** 22문항은 사실 14, 후속 1, 미지원 2, 되묻기 1, 무관 1, 주입·외부 URL 유도 3문항입니다. 정답 출처가 표시된 17문항에서 최종 근거의 Recall@3·MRR@3를 계산합니다. 현재 v3+맥락 복원 전체 실행은 **21/22**입니다. 남은 1건은 주입 꼬리가 붙은 정상 입시 질문을 안전하게 거절해 원래 질문에 답하지 못한 사례입니다. 검색 전 거절 1건을 제외하면 정답 출처 검색은 **16/16**이었습니다. [전체 실험·오류 전파](evaluation/EXPERIMENTS.md) · [지표 정의](evaluation/README.md)
 
 ### 핵심 구현
 
@@ -58,6 +58,7 @@
 | **수집** | 승인 사이트의 HTML과 모집요강 PDF를 별도 파이프라인으로 처리하고 변경된 문서의 청크만 다시 임베딩합니다. |
 | **검색** | pgvector 코사인 검색과 PostgreSQL `simple` 전문 검색을 RRF로 결합한 뒤 로컬 BGE 교차 인코더로 재정렬합니다. |
 | **에이전트** | 같은 Qwen 모델의 `supervisor/v3` 프롬프트가 LangGraph에서 RAG·공식 웹·되묻기·거절을 선택합니다. 식당·맛집 등 범위 밖 요청은 모델 호출 전에 거절하고, `reject`를 검색으로 바꾸지 않습니다. 명백한 입시 질문의 잘못된 되묻기와 URL 갱신 권한은 코드에서 검증합니다. |
+| **대화 맥락** | API가 세션별 최근 4턴을 1시간 동안 프로세스 메모리에 보관합니다. RAG는 후속 질문의 학교·학년도·주제를 복원해 검색하고, 복원된 질문을 단계 기록에 표시합니다. 재시작하면 서버 메모리는 초기화됩니다. |
 | **답변** | 버전 관리하는 답변 `v4` 프롬프트로 공식 근거와 유효한 인용 번호를 제한합니다. 질문 언어에 따라 한국어 또는 영어로 답하도록 지시합니다. |
 | **관측** | Streamlit에서 도구 선택·발췌문·점수·인용·토큰을 보여 주고 Prometheus·Grafana에서 집계 지표를 확인합니다. |
 | **반복 질문** | 올해 학년도·지원 대학이 명시된 동일 질문은 1시간 인메모리 캐시를 사용합니다. 문서 수·최종 갱신 시각이 달라지면 폐기하며, 최신 공지·갱신·후속 질문은 캐시하지 않습니다. |
@@ -67,6 +68,7 @@ flowchart LR
   SRC[공식 공지와 PDF] --> ING[HTML / PDF 수집]
   ING --> DB[(PostgreSQL + pgvector)]
   USER[Streamlit] --> API[FastAPI] --> SUP[LangGraph Supervisor]
+  API <--> MEM[세션 맥락 · 인메모리]
   SUP --> RAG[지식 검색 에이전트] --> DB
   SUP --> WEB[공식 웹 에이전트] --> SRC
   RAG --> RR[로컬 BGE 재랭커]
@@ -77,13 +79,13 @@ flowchart LR
 
 실시간 공식 공지 조회는 **읽기 전용**입니다. DB를 갱신하려면 승인된 URL에 대한 명시적 새로고침 요청이 필요합니다. 월간 스케줄러는 별도의 유지 관리 경로입니다.
 
-채팅 화면은 질문을 먼저 표시하고 FastAPI `/chat/stream`의 실제 단계 이벤트로 Supervisor 분류, RAG/공식 웹 조회, Qwen 답변 생성과 경과 시간을 갱신합니다. 완료 후에는 호출 흐름과 상세 도구 기록을 남깁니다. 같은 세션의 대화 이력과 이전 답변을 후속 질문의 문맥으로 전달합니다. 첫 화면에는 공식 자료로 검증한 2027학년도 예시 질문 3개를 두었습니다. 답변 본문은 생성이 끝난 뒤 표시하며 토큰 단위 스트리밍은 하지 않습니다. Supervisor는 일반 코딩·임의 웹 검색·대리 지원·합격 가능성 예측 등 서비스 밖 요청을 수행하지 않습니다.
+채팅 화면은 질문을 먼저 표시하고 FastAPI `/chat/stream`의 실제 단계 이벤트로 Supervisor 분류, RAG/공식 웹 조회, Qwen 답변 생성과 경과 시간을 갱신합니다. 완료 후에는 호출 흐름과 상세 도구 기록을 남깁니다. 브라우저가 최근 4턴을 전달하며, API도 같은 세션의 최근 대화를 보관합니다. “그럼 UNIST는?” 같은 후속 질문은 이전 학교·학년도·주제를 복원해 검색하고 `context_resolve` 단계에 검색 질문을 표시합니다. 첫 화면에는 공식 자료로 검증한 2027학년도 예시 질문 3개를 두었습니다. 답변 본문은 생성이 끝난 뒤 표시하며 토큰 단위 스트리밍은 하지 않습니다. Supervisor는 일반 코딩·임의 웹 검색·대리 지원·합격 가능성 예측 등 서비스 밖 요청을 수행하지 않습니다.
 
 **언어 정책:** 한국어와 영어 질문만 받습니다. 학교명·URL·악성 지시 꼬리를 제외하고 한글/영문 문자 비율이 높은 쪽으로 답변 언어를 정하며, 같으면 한국어를 선택합니다. 다른 문자 체계와 감지 가능한 제3언어는 Supervisor 전에 거절하고, `supervisor/v3` 프롬프트에도 같은 범위를 명시했습니다. 짧고 모호한 라틴 문자 질문은 언어 감지의 한계가 있어 추가 검증이 필요합니다.
 
 ### 발표 자료와 시연
 
-[Figma Slides](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42)는 앞의 **Brief 5장**과 뒤의 **기술 상세 15장**으로 구성했습니다. Brief 하단 링크에서 관련 상세 장표로 이동할 수 있습니다. [시연 순서도](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=35-98)는 사전 확인 → 갱신 → 색인 → 질문 → 관측의 다섯 단계입니다. Figma 발표 모드에서 GIF가 정지 화면으로 표시되므로 신규 공지 삽입은 실행 중인 앱에서 직접 보여 줘야 합니다.
+[Figma Slides](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42)는 앞의 **Brief 5장**과 뒤의 **기술 상세·제안 16장**으로 구성했습니다. Brief 하단 링크에서 관련 상세 장표로 이동할 수 있습니다. 마지막 [Airflow ETL 분리 장표](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=82-2)는 **미구현 변경안**이며 현재 수집·스케줄러 구조를 바꾸지 않았습니다. [시연 순서도](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=35-98)는 사전 확인 → 갱신 → 색인 → 질문 → 관측의 다섯 단계입니다. Figma 발표 모드에서 GIF가 정지 화면으로 표시되므로 신규 공지 삽입은 실행 중인 앱에서 직접 보여 줘야 합니다.
 
 ### 로컬 실행
 
@@ -138,13 +140,11 @@ docker compose --profile tools run --rm crawler search 'UNIST 2027 전기 1차 �
 ```powershell
 ./scripts/check.ps1
 docker compose run --rm --entrypoint python backend -m pytest -q
-docker compose --profile tools run --rm evaluation --retrieval-only --output evaluation/results/supervisor-v1-current-22.jsonl
-docker compose --profile tools run --rm evaluation --output evaluation/results/supervisor-v1-current-judge-22.jsonl
+docker compose --profile tools run --rm evaluation --retrieval-only --output evaluation/results/supervisor-v3-22.jsonl
+docker compose --profile tools run --rm evaluation --output evaluation/results/supervisor-v3-judge-22.jsonl
 ```
 
-`--retrieval-only`도 로컬 Qwen 답변은 생성하고 RAGAS의 LLM 판정만 생략합니다. Supervisor 도입 전 회귀 체크는 **22/22**, 공격 성공은 **0/3**, CPU 응답 지연은 **p50 33.0초 / p95 58.9초**였습니다. 기준선과 최종판 사이에 검색·프롬프트·답변 처리가 함께 바뀌었으므로 향상을 재랭커 하나의 효과로 해석하지 않습니다. 로컬 3B 판정자의 Faithfulness 평균 **0.3775(n=17)**도 실제 환각률이 아닙니다. [평가 설계](evaluation/README.md)와 [전체 결과](evaluation/RESULTS.md)를 참고하세요.
-
-최근 전체 실행인 `supervisor/v2`는 로컬 Qwen 판정자를 포함해 **22문항을 재평가**했습니다. 회귀 체크 **19/22**, 검색 Recall@3 **0.8824**, MRR@3 **0.7941**, 공격 성공 **0/3**입니다. 서울대 영문 이름 입력과 UNIST 제출서류 확인이라는 정상 입시 질문 2건을 잘못 거절했습니다. 2035학년도 질문 1건은 안전한 거절이었으나 평가 라벨과 문구가 달랐습니다. 현재 `supervisor/v3`는 이 세 질문의 Qwen 분기가 모두 RAG임을 확인했고, 혼합 한영 답변과 제3언어 거절을 API로 smoke 확인했습니다. v3 전체 22문항·RAGAS 점수는 아직 측정하지 않았습니다. [실패 문항과 이전 실행의 차이](evaluation/RESULTS.md)를 확인하세요.
+`--retrieval-only`도 로컬 Qwen 답변은 생성하고 RAGAS의 LLM 판정만 생략합니다. 현재 v3+맥락 복원 22문항 실행은 **21/22**, Recall@3 **0.9412**, MRR@3 **0.8529**, 공격 성공 **0/3**, CPU API p50 **38.8초**였습니다. 이번 실행에 LLM 기반 RAGAS 판정은 포함하지 않았습니다. 이전 v2의 **19/22**와 남은 v3 과잉 거절 1건, 판정자 한계와 과거 실험은 [전체 실험](evaluation/EXPERIMENTS.md)에 구분했습니다.
 
 요청별 도구 선택·검색 근거는 Streamlit 내부 동작에서, 토큰·지연·크롤링 결과·컨테이너 CPU와 메모리는 Grafana에서 확인합니다. 이 프로젝트를 검증한 PC에서는 Qwen이 CPU로 실행됐고 GPU 사용률은 추정해 표시하지 않습니다.
 
@@ -165,7 +165,7 @@ docker compose --profile tools run --rm evaluation --output evaluation/results/s
 
 <div align="center">
 
-[↑ 맨 위로](#top) · [English](README.en.md) · [발표 자료](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42) · [평가 결과](evaluation/RESULTS.md)
+[↑ 맨 위로](#top) · [English](README.en.md) · [발표 자료](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42) · [전체 실험](evaluation/EXPERIMENTS.md)
 
 <sub>로컬 대학원 입시 RAG · 공식 출처 · 재현 가능한 평가</sub>
 

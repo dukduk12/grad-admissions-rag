@@ -15,6 +15,7 @@ from ..application.agent import AdmissionsAgent
 from ..application.supervisor import SupervisorAgent
 from ..application.web_agent import OfficialWebAgent
 from ..application.crawl_jobs import CrawlJobs
+from ..application.conversation_memory import ConversationMemory
 from ..infrastructure import dashboard, database, evaluations
 from ..infrastructure.knowledge import PgKnowledge
 from ..infrastructure.ollama import OllamaModel
@@ -55,6 +56,7 @@ def crawl_jobs():
 
 
 app = FastAPI(title="Graduate Admissions Agent", version="0.2.0")
+conversation_memory = ConversationMemory()
 
 
 @app.get("/health")
@@ -156,13 +158,15 @@ def chat(request: ChatRequest):
 
 def _run_chat(request: ChatRequest, progress=None):
     _, agent = services()
-    history = [{"role": m.role, "content": m.content} for m in request.history
-               if m.role in {"user", "assistant"}][-8:]
     session_id = request.session_id or str(uuid4())
+    supplied = [{"role": m.role, "content": m.content} for m in request.history
+                if m.role in {"user", "assistant"}][-8:]
+    history = supplied or conversation_memory.history(session_id)
     started = time.monotonic()
     try:
         result = (agent.run(request.question, session_id, history, progress)
                   if progress is not None else agent.run(request.question, session_id, history))
+        conversation_memory.remember(session_id, history, request.question, result["answer"])
         telemetry.CHAT_REQUESTS.labels("ok").inc()
         return {"session_id": session_id, **result}
     except Exception:

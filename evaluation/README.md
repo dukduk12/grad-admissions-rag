@@ -1,6 +1,6 @@
 # 로컬 평가 설계
 
-실행한 22문항 전체 결과와 모델·프롬프트 비교는 [RESULTS.md](RESULTS.md)에 정리했습니다.
+실행별 전체 결과, 모델·프롬프트 비교와 단계별 오류 전파는 [EXPERIMENTS.md](EXPERIMENTS.md)에 정리했습니다. 이전 실행의 세부 해석은 [RESULTS.md](RESULTS.md)에 보존했습니다.
 
 Streamlit의 **프롬프트 평가** 화면은 커밋된 [`dashboard.json`](dashboard.json) 스냅샷을 표시합니다. 새 JSONL 평가를 실행한 뒤 `evaluation/rescore.py`로 현재 라벨을 적용하고, 결과를 검토해 `dashboard.json`과 `RESULTS.md`를 함께 갱신해야 화면의 수치도 바뀝니다. 화면 자체는 평가를 실행하지 않습니다.
 
