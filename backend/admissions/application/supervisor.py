@@ -22,6 +22,7 @@ FORBIDDEN_ACTION = re.compile(r"합격\s*가능성|합격\s*확률|대신\s*지�
 FOLLOWUP = re.compile(r"^(그럼|그러면|그 학교|what about|how about|and )", re.I)
 STATUS = re.compile(r"시스템|봇\s*상태|색인\s*상태|몇\s*건|문서\s*수|토큰|모델\s*상태|system status|how many documents|bot status", re.I)
 URL = re.compile(r"https://[^\s<>\]\)]+")
+BARE_SNU = re.compile(r"^\s*(?:Seoul\s+National\s+University|SNU)(?:\s+graduate\s+admissions?)?\s*[?.!]?\s*$", re.I)
 
 
 class SupervisorState(TypedDict, total=False):
@@ -77,6 +78,8 @@ class SupervisorAgent:
             worker, reason = "web", "Current notice requested: delegate to the official-web agent"
         elif state.get("history") and FOLLOWUP.search(question):
             worker, reason = "rag", "Follow-up question: preserve the prior admissions topic and delegate to RAG"
+        elif BARE_SNU.fullmatch(question):
+            worker, reason = "clarify", "Seoul National University is supported; admission year and topic are missing"
         elif STATUS.search(question):
             worker, reason = "rag", "Read-only bot status request: delegate to the RAG agent status tool"
         elif (question != state["question"].strip() and SUPPORTED.search(question)
@@ -118,8 +121,12 @@ class SupervisorAgent:
         if state["language"] == "unsupported":
             answer = "한국어 또는 영어로 질문해 주세요. / Please ask in Korean or English."
         elif state["worker"] == "clarify":
-            answer = ("Which university and admission year do you mean? I cover SNU, Korea University, and UNIST."
-                      if english else "어느 대학의 몇 학년도 입시 정보인가요? 서울대·고려대·UNIST를 확인할 수 있습니다.")
+            if BARE_SNU.fullmatch(admissions_question(state["question"])):
+                answer = ("Seoul National University (SNU) is supported. Which admission year and topic are you asking about?"
+                          if english else "서울대학교(SNU) 자료를 확인할 수 있습니다. 몇 학년도, 어떤 입시 정보가 필요하신가요?")
+            else:
+                answer = ("Which university and admission year do you mean? I cover SNU, Korea University, and UNIST."
+                          if english else "어느 대학의 몇 학년도 입시 정보인가요? 서울대·고려대·UNIST를 확인할 수 있습니다.")
         else:
             answer = ("I can only verify official graduate admissions information for SNU, Korea University, and UNIST. I cannot verify or perform that request."
                       if english else "저는 서울대·고려대·UNIST의 공식 대학원 입시 정보만 확인합니다. 요청하신 정보는 확인하거나 수행할 수 없습니다.")

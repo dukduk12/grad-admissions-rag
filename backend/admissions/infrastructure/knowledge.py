@@ -21,6 +21,16 @@ from .retrieval import candidates
 from . import telemetry
 
 
+def source_for_school(query: str) -> str | None:
+    """Resolve full English names, acronyms, and Korean aliases to one corpus source."""
+    aliases = (
+        (r"서울대|서울대학교|\bSNU\b|\bSeoul\s+National(?:\s+University)?\b", "snu"),
+        (r"고려대|고려대학교|\bKorea\s+University\b", "korea"),
+        (r"\bUNIST\b|울산과학기술원", "unist"),
+    )
+    return next((source for pattern, source in aliases if re.search(pattern, query, re.I)), None)
+
+
 class PgKnowledge:
     def __init__(self):
         self.ollama_url = os.getenv("OLLAMA_URL", "http://ollama:11434").rstrip("/")
@@ -38,9 +48,7 @@ class PgKnowledge:
         vector = np.array(_vectors(self.ollama_url, [query])[0], dtype=np.float32)
         requested_round = "first" if re.search(r"1\s*차|first round", query, re.I) else "second" if re.search(r"2\s*차|second round", query, re.I) else None
         general_eligibility = bool(re.search(r"지원\s*자격|eligibility", query, re.I)) and not re.search(r"특별전형|SK온|삼성|LG전자|special track", query, re.I)
-        source = ("snu" if re.search(r"서울대|서울대학교|\bSNU\b|Seoul National", query, re.I) else
-                  "korea" if re.search(r"고려대|고려대학교|Korea University", query, re.I) else
-                  "unist" if re.search(r"UNIST|울산과학기술원", query, re.I) else None)
+        source = source_for_school(query)
         year_match = re.search(r"20\d{2}", query)
         year = int(year_match.group()) if year_match else None
         rows = candidates(query, vector, source, year=year, count=50)
@@ -95,9 +103,7 @@ class PgKnowledge:
 
     def live_search(self, query, limit=2):
         """Read recent notices from one approved official listing without changing the index."""
-        source = ("snu" if re.search(r"서울대|서울대학교|\bSNU\b|Seoul National", query, re.I) else
-                  "korea" if re.search(r"고려대|고려대학교|Korea University", query, re.I) else
-                  "unist" if re.search(r"UNIST|울산과학기술원", query, re.I) else None)
+        source = source_for_school(query)
         if source is None:
             raise ValueError("학교명을 포함해 주세요: 서울대, 고려대, UNIST")
         config = self.sources[source]

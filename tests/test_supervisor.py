@@ -213,6 +213,29 @@ def test_obvious_supported_admissions_question_survives_model_misclassification(
     assert knowledge.calls == ["search"]
 
 
+def test_full_english_snu_name_survives_uncertain_supervisor_route():
+    agent, knowledge = make_agent()
+
+    class ConfusedModel(FakeModel):
+        def supervise(self, question, history):
+            return "clarify", "University unclear", {}
+
+    agent.model = ConfusedModel()
+    result = agent.run("When is the 2027 graduate application deadline for Seoul National University?", "test")
+    assert result["worker"] == "rag"
+    assert result["response_language"] == "en"
+    assert knowledge.calls == ["search"]
+
+
+def test_bare_english_snu_name_is_recognized_and_clarified_without_search():
+    agent, knowledge = make_agent()
+    result = agent.run("Seoul National University graduate admissions?", "test")
+    assert result["worker"] == "clarify"
+    assert "Seoul National University (SNU) is supported" in result["answer"]
+    assert "admission year and topic" in result["answer"]
+    assert knowledge.calls == []
+
+
 def test_student_card_application_period_is_in_scope():
     agent, knowledge = make_agent()
 
