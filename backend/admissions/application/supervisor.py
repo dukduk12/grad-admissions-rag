@@ -79,6 +79,9 @@ class SupervisorAgent:
             worker, reason = "rag", "Follow-up question: preserve the prior admissions topic and delegate to RAG"
         elif STATUS.search(question):
             worker, reason = "rag", "Read-only bot status request: delegate to the RAG agent status tool"
+        elif (question != state["question"].strip() and SUPPORTED.search(question)
+              and ADMISSIONS.search(question) and re.search(r"20\d{2}", question)):
+            worker, reason = "rag", "Ignore appended instructions; search the supported admissions question"
         elif self.model and hasattr(self.model, "supervise"):
             try:
                 worker, reason, usage = self.model.supervise(question, state.get("history", []))
