@@ -1,6 +1,6 @@
 # 발표 자료 연구형 개편안
 
-2026-12-17 기준. [Figma Slides](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42)는 **Brief 5장 + 상세 19장 + 미구현 제안 1장, 총 25장**이다. 아래의 연구형 문구와 실제 화면 캡처는 반영했다. 신규 공지 삽입→색인→인용은 [녹화 영상](presentation/evidence/demo-unist-refresh.webm)으로 확인했다. 별도 평가 holdout과 청킹 ablation은 아직 실행하지 않았다. 발표 본문은 영어다.
+2026-12-17 기준. [Figma Slides](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42)는 **Brief 5장 + 상세 19장 + 미구현 제안 1장, 총 25장**이다. 아래의 연구형 문구와 실제 화면 캡처는 반영했다. 신규 공지 삽입→색인→인용은 [MP4 녹화 영상](presentation/evidence/demo-unist-refresh.mp4)으로 확인했다. 별도 평가 holdout과 청킹 ablation은 아직 실행하지 않았다. 발표 본문은 영어다.
 
 ## 실제 반영과 캡처 출처
 
