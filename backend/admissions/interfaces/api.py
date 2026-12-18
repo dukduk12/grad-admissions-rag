@@ -16,7 +16,7 @@ from ..application.supervisor import SupervisorAgent
 from ..application.web_agent import OfficialWebAgent
 from ..application.crawl_jobs import CrawlJobs
 from ..application.conversation_memory import ConversationMemory
-from ..infrastructure import dashboard, database, evaluations
+from ..infrastructure import dashboard, database, evaluations, profiles
 from ..infrastructure.knowledge import PgKnowledge
 from ..infrastructure.ollama import OllamaModel
 from ..infrastructure import telemetry
@@ -45,6 +45,7 @@ class RefreshRequest(BaseModel):
 
 @lru_cache
 def services():
+    profiles.sync()
     knowledge = PgKnowledge()
     model = OllamaModel()
     return knowledge, SupervisorAgent(AdmissionsAgent(knowledge, model), OfficialWebAgent(knowledge, model), knowledge, model)

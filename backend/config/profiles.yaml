@@ -1,0 +1,62 @@
+# Reviewed summaries, not independent admissions criteria. Dates are source review dates.
+snu:
+  - url: https://www.snu.ac.kr/about/gwanak/transportation/long_distance
+    verified: 2026-12-18
+    facts:
+      gwanak: ["관악캠퍼스 · 서울특별시 관악구 관악로 1", "Gwanak Campus · 1 Gwanak-ro, Gwanak-gu, Seoul"]
+  - url: https://www.snu.ac.kr/brochure/ko/visionary-path/
+    verified: 2026-12-18
+    facts:
+      ideal_candidate: ["인재 양성 목표를 요약하면, 학문 경계를 넘고 공동체에 책임을 다하며 세계에 기여하는 리더입니다.", "Its educational goals emphasize leaders who cross disciplines, take responsibility for their communities and contribute globally."]
+      mission: ["융합 교육을 통해 창의성과 세계 시민으로서의 역량을 기릅니다.", "Interdisciplinary education develops creativity and global citizenship."]
+      vision: ["기술과 사회가 빠르게 변하는 시대를 이끄는 학문공동체를 지향합니다.", "SNU aims to be an academic community leading through rapid technological and social change."]
+      research: ["연구 방향의 예로 분야 간 국제 공동연구와 유럽 연구 네트워크 참여를 제시합니다.", "Examples include international interdisciplinary research and collaboration with European research networks."]
+  - url: https://admission.snu.ac.kr/graduate/general/contacts
+    verified: 2026-12-18
+    scope: graduate
+    facts:
+      contact: ["입학본부 02-880-5021. 세부 전형은 해당 모집단위에 문의하세요.", "Admissions office 02-880-5021. Ask the relevant department about specific selection procedures."]
+korea:
+  - url: https://oku.korea.ac.kr/
+    verified: 2026-12-18
+    facts:
+      seoul: ["서울캠퍼스 · 서울특별시 성북구 안암로 145", "Seoul Campus · 145 Anam-ro, Seongbuk-gu, Seoul"]
+      sejong: ["세종캠퍼스 · 세종특별자치시 세종로 2511", "Sejong Campus · 2511 Sejong-ro, Sejong"]
+  - url: https://www.korea.ac.kr/ko/369/subview.do
+    verified: 2026-12-18
+    facts:
+      ideal_candidate: ["사람을 중심에 두고 공감으로 가치를 만들며, 기초에 기반해 창의적으로 융합하고 세계와 소통하며 도전하는 인재입니다.", "KU emphasizes empathy, creative integration grounded in fundamentals, and a willingness to take on challenges across cultures."]
+      mission: ["지덕체를 고루 기르고 창의적 탐구와 전문적 실천, 국제사회에 기여하는 리더십을 교육 목표로 둡니다.", "KU promotes balanced personal development, creative inquiry, professional practice and leadership in the international community."]
+  - url: https://www.korea.ac.kr/ko/361/subview.do
+    verified: 2026-12-18
+    facts:
+      vision: ["대학의 사회적 책임을 다하며 국가와 인류의 미래에 기여하겠다는 비전을 밝힙니다.", "KU aims to contribute to the future of Korea and humanity through university social responsibility."]
+  - url: https://www.korea.ac.kr/bbs/ko/44/121352/artclView.do
+    verified: 2026-12-18
+    facts:
+      research: ["산학·창업 지원 사례로 AI 연구 인프라, 바이오·의료, 로봇을 소개합니다. 학교 전체의 중점 연구 목록은 확인되지 않습니다.", "KU reports AI research infrastructure, biomedicine and robotics in its startup initiatives. This source does not establish a university-wide research priority list."]
+  - url: https://graduate.korea.ac.kr/
+    verified: 2026-12-18
+    scope: graduate
+    facts:
+      contact: ["일반대학원 지원 문의 02-3290-1356~7", "Graduate applications 02-3290-1356 or 1357"]
+unist:
+  - url: https://adm-g.unist.ac.kr/admg/community/notice.do
+    verified: 2026-12-18
+    facts:
+      ulsan: ["울산광역시 울주군 언양읍 유니스트길 50", "50 UNIST-gil, Eonyang-eup, Ulju-gun, Ulsan"]
+  - url: https://adm-u.unist.ac.kr/admission/introduction/unist-overview.do
+    verified: 2026-12-18
+    facts:
+      ideal_candidate: ["지적 호기심으로 깊이 탐구하고 과감하게 도전하며 과학기술로 사회에 기여하는 인재를 지향합니다.", "UNIST values intellectual curiosity, bold exploration and service to society through science and technology."]
+      mission: ["과학기술 분야의 창의적인 글로벌 리더를 기르고 융합 연구로 인류의 삶에 기여하고자 합니다.", "UNIST aims to educate creative global leaders in science and technology and improve lives through interdisciplinary research."]
+      vision: ["2050 비전은 인재와 기술, 산업을 잇는 과학기술 중심지로 성장하는 것입니다.", "The 2050 vision connects talent, technology and industry in a science and technology hub."]
+  - url: https://www.unist.ac.kr/unist/research/field.do
+    verified: 2026-12-18
+    facts:
+      research: ["중점 연구 분야에는 미래 반도체와 이차전지가 있습니다. 뉴로모픽 소자와 차세대 전극 소재가 구체적인 예입니다.", "Research priorities include semiconductors and rechargeable batteries, with examples such as neuromorphic devices and next-generation electrode materials."]
+  - url: https://adm-g.unist.ac.kr/admg/index.do
+    verified: 2026-12-18
+    scope: graduate
+    facts:
+      contact: ["대학원 입학상담 052-217-1190", "Graduate admissions 052-217-1190"]

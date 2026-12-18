@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 import re
 
 
-SCHOOL = re.compile(r"서울대|서울대학교|고려대|고려대학교|UNIST|SNU|Seoul National|Korea University", re.I)
+SCHOOL = re.compile(r"서울대|서울대학교|고려대|고려대학교|UNIST|유니스트|울산과학기술원|SNU|Seoul National|Korea University", re.I)
 YEAR = re.compile(r"20\d{2}")
 VOLATILE = re.compile(r"최신|최근|현재|오늘|지금|실시간|새로|갱신|재수집|latest|recent|current|today|now|refresh|https?://", re.I)
 CONTEXTUAL = re.compile(r"그럼|그러면|그\s*(?:학교|전형|학년도)|앞서|아까|방금|이전|what about|how about|previous|above|same|that|those|this", re.I)

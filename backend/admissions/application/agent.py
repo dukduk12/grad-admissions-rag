@@ -7,56 +7,67 @@ from urllib.parse import urlparse
 
 from langgraph.graph import END, START, StateGraph
 
+from ..domain.profile import HYBRID, topics
 from ..domain.models import Evidence, KnowledgePort, ModelPort
 from ..domain.language import is_english, localize_weekdays
 from ..domain.question import admissions_question
 from ..domain.context import resolve_followup
-from ..domain.dates import application_range, asks_application_date
+from ..domain.scope import STATUS, ROUND_ONLY
+from ..domain.dates import schedule_fields, schedule_value
 
 
 URL = re.compile(r"https://[^\s<>\]\)]+")
 YEAR = re.compile(r"20\d{2}")
-SCHOOL = re.compile(r"서울대|서울대학교|고려대|고려대학교|UNIST|SNU|Seoul National|Korea University", re.I)
+SCHOOL = re.compile(r"서울대|서울대학교|고려대|고려대학교|UNIST|유니스트|울산과학기술원|SNU|Seoul National|Korea University", re.I)
 REFRESH = re.compile(r"갱신|재수집|수집해|새로고침|다시\s*읽|다시\s*가져|refresh|re-crawl|update", re.I)
 OFFTOPIC = re.compile(r"\b(?:cafeteria|lunch|menu|weather|stock price|restaurants?|dining)\b|급식|식당|음식점|맛집|날씨", re.I)
 
 
-def direct_application_answer(question: str, evidence: list[Evidence], *, english: bool | None = None) -> str | None:
-    """Format an application window only when its dates occur in retrieved evidence."""
-    if not asks_application_date(question):
-        return None
-    english = is_english(question) if english is None else english
-    def korean_date(value: str) -> str:
-        day, _, hour = value.partition(" ")
-        year, month, date = day.split("-")
-        return f"{year}년 {int(month)}월 {int(date)}일" + (f" {hour}" if hour else "")
-    dated = [(number, item, application_range(item.snippet)) for number, item in enumerate(evidence, 1)]
-    dated = [(number, item, dates) for number, item, dates in dated if dates]
-    if (len(dated) >= 2 and all(item.source == "unist" for _, item, _ in dated)
-            and {item.admission_round for _, item, _ in dated} >= {"first", "second"}):
-        lines = []
-        for number, item, dates in dated:
-            start, end = dates.split(" to ", 1)
-            round_number = "1" if item.admission_round == "first" else "2"
-            year = item.academic_year or "해당"
-            spring = bool(re.search(r"전기|spring", question + " " + item.title, re.I))
-            if english:
-                season = "spring" if spring else "fall"
-                round_label = "first" if round_number == "1" else "second"
-                lines.append(f"UNIST {year} {season} {round_label}-round applications: {start} through {end}. [{number}]")
-            else:
-                season = "전기" if spring else "후기"
-                lines.append(f"UNIST {year}학년도 {season} {round_number}차 원서접수: {korean_date(start)}부터 {korean_date(end)}까지. [{number}]")
-        return "\n".join(lines)
-    if dated:
-        number, _, dates = dated[0]
-        start, end = dates.split(" to ", 1)
+def schedule_answer(query: str, evidence: list[Evidence], english: bool):
+    fields = schedule_fields(query)
+    labels = {"application": ("원서접수", "Application window"),
+              "documents": ("서류제출 마감", "Document deadline"),
+              "results": ("최종합격자 발표 예정", "Scheduled final results")}
+    rounds = {"first": ("1차", "First round"), "second": ("2차", "Second round")}
+    lines, missing = [], []
+
+    def display(value):
         if english:
-            return f"The application window is {start} through {end}. [{number}]"
-        return f"원서접수 기간은 {korean_date(start)}부터 {korean_date(end)}까지입니다. [{number}]"
-    if english:
-        return "I could not verify the application dates in the retrieved official excerpts. The cited notice does not state the window. [1]"
-    return "검색된 공식 근거에서 원서접수 시작일과 마감일을 확인하지 못했습니다. 인용된 공지에는 접수 기간이 명시되어 있지 않습니다. [1]"
+            return value.strip()
+        day, _, hour = value.strip().partition(" ")
+        year, month, d = day.split("-")
+        return f"{year}년 {int(month)}월 {int(d)}일" + (f" {hour}" if hour else "")
+
+    for key in dict.fromkeys(item.admission_round for item in evidence):
+        prefix = rounds[key][english] + " " if key in rounds else ""
+        for field in fields:
+            label = prefix + labels[field][english]
+            for n, item in enumerate(evidence, 1):
+                if item.admission_round != key:
+                    continue
+                value = schedule_value(field, item.snippet)
+                if not value:
+                    continue
+                if field == "application":
+                    start, end = map(display, value.split(" to "))
+                    if english:
+                        line = f"{label}: {start} through {end}."
+                    elif prefix:
+                        line = f"{label}: {start}부터 {end}까지."
+                    else:
+                        line = f"원서접수 기간은 {start}부터 {end}까지입니다."
+                else:
+                    line = f"{label}: {display(value)}."
+                lines.append(f"{line} [{n}]")
+                break
+            else:
+                missing.append(label)
+                lines.append(f"I could not verify {label}." if english else f"{label} 일정을 확인하지 못했습니다.")
+    if not lines:
+        return None, []
+    if len(missing) == len(lines):
+        lines[-1] += " [1]"
+    return "\n".join(lines), missing
 
 
 def asked_year(text: str):
@@ -121,21 +132,23 @@ class AdmissionsAgent:
         if re.search(r"KAIST|POSTECH|연세대|Yonsei|한양대|Hanyang|성균관대|Sungkyunkwan", question, re.I):
             return {"tool": "unsupported", "args": {}, "reason": "University outside the indexed sources", "usage": {}}
         if len(question) < 3 or (not history and not URL.search(question) and not asked_year(question)
-                                 and not re.search(r"서울대|고려대|UNIST|SNU|Seoul National|Korea University|어느|which", question, re.I)
+                                 and not re.search(r"서울대|고려대|UNIST|유니스트|울산과학기술원|SNU|Seoul National|Korea University|어느|which", question, re.I)
                                  and re.search(r"입학|대학원|admission", question, re.I)):
             return {"tool": "clarify", "args": {}, "reason": "School or admission year is missing", "usage": {}}
         started = time.monotonic()
         if REFRESH.search(question) and URL.search(question):
             tool, args, reason, usage = "refresh_official_page", {"url": URL.search(question).group(0)}, "User explicitly requested a page refresh", {}
-        elif re.search(r"시스템|봇\s*상태|색인\s*상태|몇\s*건|문서\s*수|토큰|모델\s*상태|system status|how many documents|bot status", question, re.I):
+        elif STATUS.search(question):
             tool, args, reason, usage = "get_system_status", {}, "User asked for the bot's operational status", {}
-        elif SCHOOL.search(question) or asked_year(question) or (history and re.search(r"^(그럼|그러면|what about|how about|and )", question, re.I)):
+        elif (history and ROUND_ONLY.fullmatch(question)) or SCHOOL.search(question) or asked_year(question) or (history and re.search(r"^(그럼|그러면|what about|how about|and )", question, re.I)):
             tool, args, reason, usage = "search_kb", {"query": question}, "Admission question: search indexed official evidence", {}
         else:
             try:
                 tool, args, reason, usage = self.model.choose(question, history)
             except Exception as exc:
                 tool, args, reason, usage = "search_kb", {"query": question}, f"Router unavailable; safe search fallback ({type(exc).__name__})", {}
+            if tool == "get_system_status":
+                tool, args, reason = "search_kb", {"query": question}, "No explicit status request"
             if tool == "refresh_official_page" and not (REFRESH.search(question) and URL.search(question)):
                 tool, args, reason = "search_kb", {"query": question}, "No explicit official URL; search existing evidence"
         contextual = resolve_followup(question, history) if tool == "search_kb" else question
@@ -189,14 +202,18 @@ class AdmissionsAgent:
             else:
                 query = str(args.get("query") or state["question"])[:1000]
                 candidates = self.knowledge.search(query, limit=10)
+                for topic in topics(query):
+                    if topic in HYBRID:
+                        candidates = [item for item in candidates if re.search(HYBRID[topic], item.snippet, re.I)]
                 year = asked_year(query)
                 if year:
                     candidates = [item for item in candidates if item.academic_year == int(year.group())]
-                if asks_application_date(query):
-                    dated = next((item for item in candidates if application_range(item.snippet)), None)
-                    if dated:
-                        candidates = [dated, *[item for item in candidates if item is not dated]]
-                evidence = candidates[:3]
+                fields = schedule_fields(query)
+                if fields:
+                    matching = [item for item in candidates if any(schedule_value(f, item.snippet) for f in fields)]
+                    evidence = matching or candidates[:1]
+                else:
+                    evidence = candidates[:3]
                 if re.search(r"지원\s*자격|eligibility", query, re.I) and evidence and evidence[0].source_type == "pdf" and re.search(r"지원\s*자격", evidence[0].snippet):
                     evidence = evidence[:1]
                 result = {"query": query, "hits": len(evidence), "sources": [{"url": e.url, "score": e.score} for e in evidence]}
@@ -239,13 +256,20 @@ class AdmissionsAgent:
         if not evidence or (requested_year and not any(e.academic_year == int(requested_year.group()) for e in evidence)):
             answer = ("요청하신 학년도에 대해 확인된 공식 근거가 없습니다. 학교와 전형을 구체적으로 알려주시거나 공식 입학 공지를 확인해 주세요."
                       if not english else "I could not verify this admission year from the indexed official notices. Please specify the university and program or check the official admissions page.")
+            query = str(state.get("args", {}).get("query") or question)
+            if any(k in HYBRID for k in topics(query)):
+                answer = ("No matching official information was found in the indexed documents." if english else
+                          "색인된 공식 자료에서 해당 항목을 확인하지 못했습니다.")
+            if schedule_fields(query):
+                answer = ("I could not verify a schedule matching the requested intake and round in the indexed sources."
+                          if english else "요청하신 학년도·학기·차수에 맞는 일정을 색인된 공식 자료에서 확인하지 못했습니다.")
             return {"answer": answer, "evidence": []}
-        direct = direct_application_answer(str(state.get("args", {}).get("query") or question), evidence, english=english)
+        direct, missing = schedule_answer(str(state.get("args", {}).get("query") or question), evidence, english=english)
         if direct is not None:
             steps = list(state.get("steps", []))
             reason = "Return verified application dates from the cited excerpt, or state that they are missing"
-            steps.append({"tool": "date_grounding", "reason": reason, "duration_ms": 0, "result": {"verified": bool(any(application_range(item.snippet) for item in evidence))}})
-            self.knowledge.log_step(state["session_id"], "date_grounding", reason, 0, {"verified": bool(any(application_range(item.snippet) for item in evidence))})
+            steps.append({"tool": "date_grounding", "reason": reason, "duration_ms": 0, "result": {"verified": not missing, "missing": missing}})
+            self.knowledge.log_step(state["session_id"], "date_grounding", reason, 0, {"verified": not missing, "missing": missing})
             return {"answer": direct, "steps": steps, "usage": state.get("usage", {})}
         started = time.monotonic()
         state.get("progress", lambda *_: None)("answer", "공식 근거를 바탕으로 로컬 Qwen이 답변을 생성하고 있습니다")

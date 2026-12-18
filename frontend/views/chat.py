@@ -91,7 +91,7 @@ def render():
         with st.chat_message("assistant"):
             st.text(turn["answer"])
             if turn.get("worker"):
-                worker_name = {"web": "공식 웹", "rag": "하이브리드 RAG",
+                worker_name = {"web": "공식 웹", "rag": "자료 검색", "profile": "학교 기본 정보",
                                "reject": "범위 제한", "clarify": "질문 확인",
                                "recall": "최근 대화 확인"}.get(turn["worker"], turn["worker"])
                 st.caption(f"담당 경로: {worker_name}" + (" · 반복 질문 캐시" if turn.get("cache_hit") else ""))
@@ -107,13 +107,15 @@ def render():
                     for i, source in enumerate(turn["sources"], 1):
                         link = source["url"] + (f"#page={source['page_number']}" if source.get("source_type") == "pdf" and source.get("page_number") else "")
                         method = source.get("retrieval_method")
-                        score_label = ("실시간 공식 웹" if source.get("source_type") == "live_html" else
+                        score_label = ("학교 공식 자료 · 검토일 " + source["collected_at"] if method == "university_profile" else
+                                       "모집 일정 직접 확인" if method == "verified_date_lookup" else
+                                       "실시간 공식 웹" if source.get("source_type") == "live_html" else
                                        f"교차 인코더 {source['score']:.3f}" if method == "hybrid_cross_encoder" else
                                        f"하이브리드 RRF {source['score']:.4f}" if method == "hybrid_rrf" else
                                        f"유사도 {source['score']:.3f}")
                         st.link_button(f"[{i}] {source['title']}", link)
                         st.caption(score_label)
-                        if method and source.get("source_type") != "live_html":
+                        if method in {"hybrid_cross_encoder", "hybrid_rrf"}:
                             st.caption(f"벡터 {source.get('vector_score') or 0:.3f} · 키워드 {source.get('lexical_score') or 0:.3f} · RRF {source.get('rrf_score') or 0:.4f}")
                             if source.get("ranking_bonus"):
                                 st.caption(f"일반 지원 자격 절 우선 +{source['ranking_bonus']:.2f}")

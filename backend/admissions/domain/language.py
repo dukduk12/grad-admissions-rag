@@ -12,7 +12,7 @@ from .question import admissions_question
 
 DetectorFactory.seed = 0
 Language = Literal["ko", "en", "unsupported"]
-SCHOOL = re.compile(r"Seoul National University|Korea University|UNIST|SNU|서울대학교|서울대|고려대학교|고려대|울산과학기술원", re.I)
+SCHOOL = re.compile(r"Seoul National University|Korea University|KAIST|POSTECH|Yonsei|Hanyang|Sungkyunkwan|UNIST|유니스트|울산과학기술원|SNU|서울대학교|서울대|고려대학교|고려대", re.I)
 URL = re.compile(r"https?://\S+", re.I)
 ASCII_LETTERS = frozenset(string.ascii_letters)
 

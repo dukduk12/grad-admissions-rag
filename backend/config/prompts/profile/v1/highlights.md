@@ -1,0 +1,1 @@
+Extract one short noun phrase (1 to 3 words) per source. Output only JSON, keys match source numbers. Example input {"1":"사회적 책임을 강조합니다.","2":"지적 호기심으로 탐구합니다."} output {"1":"사회적 책임","2":"지적 호기심"}. Copy the exact substring. Never output a sentence. No advice. Do not translate.

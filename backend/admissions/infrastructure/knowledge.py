@@ -13,8 +13,8 @@ import yaml
 from pgvector.psycopg import register_vector
 
 from ..domain.models import Evidence
-from ..domain.dates import application_range, asks_application_date
-from . import database
+from ..domain.dates import requested_rounds, schedule_fields, schedule_value
+from . import database, profiles
 from .embedding import MODEL as EMBEDDING_MODEL, _vectors
 from .scraper import Collector
 from .retrieval import candidates
@@ -26,12 +26,14 @@ def source_for_school(query: str) -> str | None:
     aliases = (
         (r"서울대|서울대학교|\bSNU\b|\bSeoul\s+National(?:\s+University)?\b", "snu"),
         (r"고려대|고려대학교|\bKorea\s+University\b", "korea"),
-        (r"\bUNIST\b|울산과학기술원", "unist"),
+        (r"(?<![a-z])UNIST(?![a-z])|울산과학기술원|유니스트", "unist"),
     )
     return next((source for pattern, source in aliases if re.search(pattern, query, re.I)), None)
 
 
 class PgKnowledge:
+    university_profiles = staticmethod(profiles.lookup)
+
     def __init__(self):
         self.ollama_url = os.getenv("OLLAMA_URL", "http://ollama:11434").rstrip("/")
         self.reranker_url = os.getenv("RERANKER_URL", "http://reranker:8001").rstrip("/")
@@ -45,12 +47,15 @@ class PgKnowledge:
         return count, latest.isoformat() if latest else ""
 
     def search(self, query, limit=5):
-        requested_round = "first" if re.search(r"1\s*차|first round", query, re.I) else "second" if re.search(r"2\s*차|second round", query, re.I) else None
+        rounds = requested_rounds(query)
+        fields = schedule_fields(query)
         general_eligibility = bool(re.search(r"지원\s*자격|eligibility", query, re.I)) and not re.search(r"특별전형|SK온|삼성|LG전자|special track", query, re.I)
         source = source_for_school(query)
         year_match = re.search(r"20\d{2}", query)
         year = int(year_match.group()) if year_match else None
-        if source and year and asks_application_date(query):
+        if fields and not (source and year):
+            return []
+        if fields:
             semester = "spring" if "전기" in query or re.search(r"spring", query, re.I) else "fall" if "후기" in query or re.search(r"fall", query, re.I) else None
             with database.connection() as conn:
                 rows = conn.execute("""SELECT d.source,d.title,d.url,c.text_content,d.published_at,
@@ -59,32 +64,29 @@ class PgKnowledge:
                                        FROM chunks c JOIN documents d ON d.id=c.document_id
                                        WHERE d.source=%s AND d.academic_year=%s
                                          AND (%s::text IS NULL OR d.semester=%s)
-                                         AND (c.text_content ILIKE '%%원서%%접수%%'
-                                              OR c.text_content ILIKE '%%지원서%%접수%%'
-                                              OR c.text_content ILIKE '%%application window%%')
                                        ORDER BY CASE WHEN d.source_type='pdf' THEN 0 ELSE 1 END,
-                                                c.page_number NULLS LAST,c.chunk_index
-                                       LIMIT 200""", (source, year, semester, semester)).fetchall()
+                                                d.updated_at DESC,c.page_number NULLS LAST,c.chunk_index
+                                       """, (source, year, semester, semester)).fetchall()
             verified = []
-            seen_rounds = set()
+            seen = set()
             for row in rows:
                 (row_source,title,url,snippet,published,academic_year,collected,source_type,
                  parent_url,admission_round,page_number) = row
-                if requested_round and admission_round not in (requested_round, None):
+                inferred = requested_rounds(title)
+                if not admission_round and len(inferred) == 1:
+                    admission_round = next(iter(inferred))
+                if rounds and admission_round not in rounds:
                     continue
-                if source == "unist" and not requested_round and admission_round not in {"first", "second"}:
-                    continue
-                if application_range(snippet) and admission_round not in seen_rounds:
+                matches = {(admission_round, field) for field in fields if schedule_value(field, snippet)}
+                if matches - seen:
+                    seen.update(matches)
                     verified.append(Evidence(source=row_source,title=title,url=url,snippet=snippet,score=1.0,
                                      published_at=published.isoformat() if published else None,
                                      academic_year=academic_year,collected_at=collected.isoformat() if collected else None,
                                      source_type=source_type,parent_url=parent_url,admission_round=admission_round,
                                      page_number=page_number,retrieval_method="verified_date_lookup"))
-                    seen_rounds.add(admission_round)
-                    if source != "unist" or requested_round or len(verified) == 2:
-                        break
-            if verified:
-                return sorted(verified, key=lambda item: {"first": 0, "second": 1}.get(item.admission_round, 2))
+            # Never relax semester or round constraints after an empty schedule lookup.
+            return sorted(verified, key=lambda item: {"first": 0, "second": 1}.get(item.admission_round, 2))[:limit]
         vector = np.array(_vectors(self.ollama_url, [query])[0], dtype=np.float32)
         rows = candidates(query, vector, source, year=year, count=50)
         evidence = [Evidence(source=r["source"], title=r["title"], url=r["url"],
@@ -97,8 +99,8 @@ class PgKnowledge:
                          retrieval_method="hybrid_rrf", vector_score=r["vector_score"],
                          lexical_score=r["lexical_score"], rrf_score=r["rrf"])
                     for r in rows]
-        if requested_round:
-            evidence = [item for item in evidence if item.source_type != "pdf" or item.admission_round == requested_round]
+        if rounds:
+            evidence = [item for item in evidence if item.admission_round in rounds or (not item.admission_round and requested_rounds(item.title) & rounds)]
         if general_eligibility:
             def eligibility_score(item):
                 score = item.score
@@ -127,13 +129,6 @@ class PgKnowledge:
                 evidence.sort(key=lambda item: item.rerank_score + (item.ranking_bonus or 0), reverse=True)
             except (requests.RequestException, KeyError, ValueError):
                 pass
-        if (evidence and evidence[0].source_type == "pdf"
-                and evidence[0].parent_url
-                and asks_application_date(query)):
-            parent = self.by_url(evidence[0].parent_url)
-            if parent and parent.academic_year == year and application_range(parent.snippet):
-                parent.retrieval_method = "verified_parent_notice"
-                return [parent]
         return evidence[:limit]
 
     def live_search(self, query, limit=2):

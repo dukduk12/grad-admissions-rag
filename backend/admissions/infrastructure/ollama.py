@@ -64,6 +64,19 @@ class OllamaModel:
         telemetry.observe_ollama(phase, usage)
         return result.get("message", {}), usage
 
+    def profile_json(self, task, data):
+        if task not in {"intent", "highlights"}:
+            raise ValueError("Unknown profile task")
+        path = Path(__file__).resolve().parents[2] / "config/prompts/profile/v1" / f"{task}.md"
+        messages = [{"role": "system", "content": path.read_text(encoding="utf-8")},
+                    {"role": "user", "content": json.dumps(data, ensure_ascii=False)}]
+        message, usage = self._chat(messages, max_tokens=80, phase="profile", json_mode=True)
+        try:
+            result = json.loads(message.get("content", ""))
+        except (TypeError, ValueError):
+            result = {}
+        return result if isinstance(result, dict) else {}, usage
+
     def supervise(self, question, history):
         """The answer model also selects the specialist under a scoped role prompt."""
         messages = [{"role": "system", "content": self.supervisor_prompt}]

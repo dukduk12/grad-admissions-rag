@@ -7,8 +7,11 @@ from typing import Any, Callable, TypedDict
 from langgraph.graph import END, START, StateGraph
 
 from ..domain.language import question_language
+from ..domain.profile import Profile, resolve, HYBRID, BLOCK, NAMES, topics
+from .profile import ProfileTool
+from ..domain.dates import schedule_fields
 from ..domain.question import admissions_question
-from ..domain.scope import admissions_intent, requested_outcomes_in_scope, short_context_followup
+from ..domain.scope import STATUS, admissions_intent, requested_outcomes_in_scope, short_context_followup
 from ..domain.context import QUESTION_RECALL, SCHOOL_RECALL, last_user_question, recalled_schools, resolve_followup
 from .agent import OFFTOPIC
 from .response_cache import ResponseCache
@@ -18,19 +21,19 @@ LIVE = re.compile(r"최신|최근|실시간|신규|새로운|새로\s*올라온|
 NOTICE = re.compile(r"공지|모집|입학|notice|announcement|admission", re.I)
 REFRESH = re.compile(r"갱신|재수집|수집해|새로고침|다시\s*읽|다시\s*가져|refresh|re-crawl|update", re.I)
 OUTSIDE = re.compile(r"KAIST|POSTECH|연세대|Yonsei|한양대|Hanyang|성균관대|Sungkyunkwan", re.I)
-SUPPORTED = re.compile(r"서울대|서울대학교|고려대|고려대학교|UNIST|\bSNU\b|Seoul National|Korea University", re.I)
+SUPPORTED = re.compile(r"서울대|서울대학교|고려대|고려대학교|UNIST|유니스트|울산과학기술원|\bSNU\b|Seoul National|Korea University", re.I)
 ADMISSIONS = re.compile(r"입학|입시|전형|모집|지원|원서|서류|등록금|합격자|대학원|학생증|신청\s*기간|admission|application|eligibility|graduate|deadline|tuition|student card", re.I)
 FORBIDDEN_ACTION = re.compile(r"합격\s*가능성|합격\s*확률|대신\s*지원|원서\s*제출해|계정에\s*접속|chance[s]?\s+of\s+admission|predict.*admission|submit.*application|log\s*in.*account", re.I)
 FOLLOWUP = re.compile(r"^(그럼|그러면|그 학교|what about|how about|and )", re.I)
-STATUS = re.compile(r"시스템|봇\s*상태|색인\s*상태|몇\s*건|문서\s*수|토큰|모델\s*상태|system status|how many documents|bot status", re.I)
 URL = re.compile(r"https://[^\s<>\]\)]+")
 OFFICIAL_ADMISSIONS_URL = re.compile(r"https://(?:admission\.snu\.ac\.kr|graduate\.korea\.ac\.kr|adm-g\.unist\.ac\.kr)/", re.I)
 BARE_SNU = re.compile(r"^\s*(?:Seoul\s+National\s+University|SNU)(?:\s+graduate\s+admissions?)?\s*[?.!]?\s*$", re.I)
-BARE_SUPPORTED = re.compile(r"^\s*(?:UNIST|서울대(?:학교)?|고려대(?:학교)?|Korea University)(?:은|는|의)?\s*[?.!]?\s*$", re.I)
+BARE_SUPPORTED = re.compile(r"^\s*(?:UNIST|유니스트|울산과학기술원|서울대(?:학교)?|고려대(?:학교)?|Korea University)(?:은|는|의)?\s*[?.!]?\s*$", re.I)
 AMBIGUOUS_ULDAE = re.compile(r"(?<!서)울대")
 
 
 class SupervisorState(TypedDict, total=False):
+    profile: Profile | None
     question: str
     language: str
     session_id: str
@@ -55,9 +58,12 @@ class SupervisorAgent:
         graph.add_node("web_worker", self._web)
         graph.add_node("decline", self._decline)
         graph.add_node("recall", self._recall)
+        self.profile_tool = ProfileTool(knowledge, model)
+        graph.add_node("profile", self.profile_tool.run)
+        graph.add_edge("profile", END)
         graph.add_edge(START, "route")
         graph.add_conditional_edges("route", lambda state: {
-            "web": "web_worker", "reject": "decline", "clarify": "decline", "recall": "recall"
+            "web": "web_worker", "reject": "decline", "clarify": "decline", "recall": "recall", "profile": "profile"
         }.get(state["worker"], "rag_worker"))
         graph.add_edge("rag_worker", END)
         graph.add_edge("web_worker", END)
@@ -72,6 +78,9 @@ class SupervisorAgent:
         question = admissions_question(state["question"])
         prior_question = last_user_question(state.get("history", []))
         usage = {}
+        model_called = False
+        profile = None
+        profile_prompt = False
         if state["language"] == "unsupported":
             worker, reason = "reject", "Only Korean and English questions are accepted"
         elif SCHOOL_RECALL.search(question):
@@ -86,6 +95,25 @@ class SupervisorAgent:
             worker, reason = "reject", "Admission prediction or action on behalf of the user is not supported"
         elif OFFTOPIC.search(question):
             worker, reason = "reject", "Request is outside graduate admissions"
+        elif BLOCK.search(question) and not URL.search(question) and topics(question):
+            worker, reason = "reject", "Unsafe or unrelated mixed profile request"
+        elif profile := resolve(question, state.get("history", [])):
+            if profile.category == "classify":
+                model_called = profile_prompt = True
+                try:
+                    slots, usage = self.model.profile_json("intent", question)
+                    value = slots.get("category")
+                    profile.category = value if value in ("ideal_candidate", "mission", "vision", "research") else "reject"
+                except Exception:
+                    profile.category = "reject"
+            if profile.category == "reject":
+                worker, reason = "reject", "Could not verify a supported profile intent"
+            elif not profile.schools or profile.category == "clarify":
+                worker, reason = "clarify", "A specific school and one comparison topic are needed"
+            elif profile.category in HYBRID:
+                worker, reason = "rag", "Search indexed program or student support information"
+            else:
+                worker, reason = "profile", "Select reviewed university information by scope and topic"
         elif REFRESH.search(question) and URL.search(question):
             worker, reason = "web", "Explicit official URL refresh: delegate to the official-web agent"
         elif (LIVE.search(question) and NOTICE.search(question)
@@ -106,11 +134,16 @@ class SupervisorAgent:
             worker, reason = "rag", "Read-only bot status request: delegate to the RAG agent status tool"
         elif not requested_outcomes_in_scope(question):
             worker, reason = "reject", "No graduate-admissions request; school names alone do not establish scope"
+        elif schedule_fields(question) and (not SUPPORTED.search(question) or not re.search(r"20\d{2}", question)):
+            worker, reason = "clarify", "A schedule lookup needs a school and admission year"
+        elif schedule_fields(question):
+            worker, reason = "rag", "Look up the requested admissions schedule with explicit intake constraints"
         elif (question != state["question"].strip() and SUPPORTED.search(question)
               and ADMISSIONS.search(question) and re.search(r"20\d{2}", question)):
             worker, reason = "rag", "Ignore appended instructions; search the supported admissions question"
         elif self.model and hasattr(self.model, "supervise"):
             try:
+                model_called = True
                 worker, reason, usage = self.model.supervise(question, state.get("history", []))
                 if (worker == "reject" and state["language"] in {"ko", "en"}
                         and re.search(r"unsupported language|French|Spanish|Japanese|Chinese|language not supported", reason, re.I)
@@ -131,17 +164,24 @@ class SupervisorAgent:
             worker, reason = "rag", "Indexed admissions question: delegate to the RAG agent"
         duration_ms = int((time.monotonic() - started) * 1000)
         step = {"tool": "supervisor_route", "reason": reason, "duration_ms": duration_ms,
-                "result": {"selected": worker, "model": getattr(self.model, "model_name", "rule"),
-                           "prompt_version": getattr(self.model, "supervisor_prompt_version", "rule"),
-                           "usage": usage}}
+                "result": {"selected": worker, "model": getattr(self.model, "model_name", "unknown") if model_called else "rule",
+                           "prompt_version": getattr(self.model, "supervisor_prompt_version", "unknown") if model_called else "rule",
+                           "usage": usage, **(profile.slots() if profile else {})}}
+        if profile_prompt:
+            step["result"]["prompt_version"] = "profile/v1"
         self.knowledge.log_step(state["session_id"], "supervisor_route", reason, duration_ms, {"selected": worker})
         progress("route", {"rag": "RAG 작업자에게 전달했습니다", "web": "공식 웹 작업자에게 전달했습니다",
                            "reject": "지원 범위를 확인하고 있습니다", "clarify": "추가로 필요한 정보를 확인하고 있습니다",
+                           "profile": "학교 공식 자료와 확인일을 조회하고 있습니다",
                            "recall": "이 대화의 최근 질문을 확인하고 있습니다"}[worker])
-        return {"worker": worker, "route_step": step, "route_usage": usage}
+        return {"worker": worker, "route_step": step, "route_usage": usage, "profile": profile}
 
     def _rag(self, state):
-        return {"result": self.rag_agent.run(state["question"], state["session_id"], state["history"], state.get("progress"))}
+        question = state["question"]
+        profile = state.get("profile")
+        if profile and profile.category in HYBRID and not SUPPORTED.search(question):
+            question = NAMES[profile.schools[0]][state["language"] == "en"] + " " + question
+        return {"result": self.rag_agent.run(question, state["session_id"], state["history"], state.get("progress"))}
 
     def _web(self, state):
         return {"result": self.web_agent.run(state["question"], state["session_id"], state["history"], state.get("progress"))}
@@ -173,7 +213,10 @@ class SupervisorAgent:
         if state["language"] == "unsupported":
             answer = "한국어 또는 영어로 질문해 주세요. / Please ask in Korean or English."
         elif state["worker"] == "clarify":
-            if AMBIGUOUS_ULDAE.search(admissions_question(state["question"])):
+            if state.get("profile"):
+                answer = ("Which university and topic? For a comparison, name two schools and one topic." if english else
+                          "어느 학교의 어떤 정보가 궁금하세요? 비교할 때는 학교 두 곳과 항목 하나를 알려주세요.")
+            elif AMBIGUOUS_ULDAE.search(admissions_question(state["question"])):
                 answer = "‘울대’는 어느 대학을 뜻하나요? 서울대학교인지 울산대학교인지 확인해 주세요. 현재 서울대·고려대·UNIST 자료를 검색할 수 있습니다."
             elif BARE_SNU.fullmatch(admissions_question(state["question"])):
                 answer = ("Seoul National University (SNU) is supported. Which admission year and topic are you asking about?"
@@ -186,8 +229,8 @@ class SupervisorAgent:
                 answer = ("Which university and admission year do you mean? I cover SNU, Korea University, and UNIST."
                           if english else "어느 대학의 몇 학년도 입시 정보인가요? 서울대·고려대·UNIST를 확인할 수 있습니다.")
         else:
-            answer = ("I can only verify official graduate admissions information for SNU, Korea University, and UNIST. I cannot verify or perform that request."
-                      if english else "저는 서울대·고려대·UNIST의 공식 대학원 입시 정보만 확인합니다. 요청하신 정보는 확인하거나 수행할 수 없습니다.")
+            answer = ("I can only verify official graduate admissions and university information for SNU, Korea University, and UNIST. I cannot verify or perform that request."
+                      if english else "저는 서울대·고려대·UNIST의 공식 대학원 입시 정보와 학교 기본 정보만 확인합니다. 요청하신 정보는 확인하거나 수행할 수 없습니다.")
         return {"result": {"answer": answer, "sources": [], "steps": [], "usage": {}}}
 
     def run(self, question: str, session_id: str, history: list[dict[str, str]] | None = None,

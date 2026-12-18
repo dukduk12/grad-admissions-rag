@@ -2,8 +2,10 @@
 
 import re
 
+from .scope import ROUND_ONLY
 
-SCHOOL = re.compile(r"서울대학교|서울대|고려대학교|고려대|UNIST|SNU|Seoul National University|Korea University", re.I)
+
+SCHOOL = re.compile(r"서울대학교|서울대|고려대학교|고려대|UNIST|유니스트|울산과학기술원|SNU|Seoul National University|Korea University", re.I)
 YEAR = re.compile(r"20\d{2}(?:학년도)?")
 FOLLOWUP = re.compile(r"^\s*(?:그럼|그러면|그 학교는?|그 전형은?|what about|how about|and)(?=\s|[?？,]|$)[\s,]*", re.I)
 TOPIC = re.compile(r"접수|마감|기간|일정|자격|서류|전형|결과|등록|application|deadline|eligibility|document|result|tuition", re.I)
@@ -36,7 +38,7 @@ def recalled_schools(history: list[dict[str, str]]) -> list[str]:
     names = {"서울대": "서울대", "서울대학교": "서울대", "snu": "서울대",
              "seoul national university": "서울대", "고려대": "고려대",
              "고려대학교": "고려대", "korea university": "고려대",
-             "unist": "UNIST"}
+             "unist": "UNIST", "유니스트": "UNIST", "울산과학기술원": "UNIST"}
     for message in reversed(history):
         if message.get("role") != "user":
             continue
@@ -47,6 +49,13 @@ def recalled_schools(history: list[dict[str, str]]) -> list[str]:
 
 
 def _apply(question: str, base: str) -> str:
+    change = ROUND_ONLY.fullmatch(question.strip())
+    if base and change:
+        label = change.group("round")
+        previous = re.compile(r"\d+\s*차|(?:first|second|third|\d+(?:st|nd|rd|th))[- ]round", re.I)
+        if previous.search(base):
+            return previous.sub(label, base, count=1)
+        return f"{base.rstrip('?？')} {label}"
     if not base or not FOLLOWUP.match(question):
         return question
     remainder = FOLLOWUP.sub("", question, count=1).strip()
