@@ -8,6 +8,8 @@ Ask in Korean or English about graduate admissions, degree intake and computer s
 
 ## Recorded end-to-end demo
 
+Type `/` in the chat box to filter sample questions. Use the arrow keys and Enter to insert a draft, then edit it and press Enter again to send. [Retrieval and evaluation walkthrough (Korean)](evaluation/RETRIEVAL_GUIDE.md)
+
 [![One-page UNIST notice ingestion](presentation/evidence/demo-refresh.png)](https://drive.google.com/file/d/13uxiSBIuc_wRMbQrz5bY5nUO1HXNKvJr/view?usp=drivesdk)
 
 [Watch MP4 on Drive](https://drive.google.com/file/d/13uxiSBIuc_wRMbQrz5bY5nUO1HXNKvJr/view?usp=drivesdk) · [Repository MP4](presentation/evidence/demo-unist-refresh.mp4) · [Before/after counts](presentation/evidence/demo-state.json) · [Cited answer](presentation/evidence/demo-citation.png)

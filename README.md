@@ -8,6 +8,8 @@
 
 ## 실제 시연
 
+채팅창에 `/`를 입력하면 예시 질문을 검색할 수 있습니다. `/지원 자격`을 입력하고 Enter로 예문을 선택한 뒤, 필요하면 수정하고 다시 Enter로 전송하세요. [검색 순위와 평가 지표 해설](evaluation/RETRIEVAL_GUIDE.md)
+
 [![신규 UNIST 공지 삽입 화면](presentation/evidence/demo-refresh.png)](https://drive.google.com/file/d/13uxiSBIuc_wRMbQrz5bY5nUO1HXNKvJr/view?usp=drivesdk)
 
 [Drive에서 MP4 보기](https://drive.google.com/file/d/13uxiSBIuc_wRMbQrz5bY5nUO1HXNKvJr/view?usp=drivesdk) · [저장소 MP4](presentation/evidence/demo-unist-refresh.mp4) · [삽입 전후 수치](presentation/evidence/demo-state.json) · [답변 인용 화면](presentation/evidence/demo-citation.png)

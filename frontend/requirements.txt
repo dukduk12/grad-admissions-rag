@@ -1,2 +1,2 @@
-streamlit>=1.40,<2
+streamlit>=1.68,<2
 requests==2.32.5

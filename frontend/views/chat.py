@@ -1,12 +1,32 @@
 """Chat transcript and per-turn agent trace."""
 
 from uuid import uuid4
+from pathlib import Path
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import streamlit as st
 
 from frontend.chat_job import ChatJob
+
+
+EXAMPLES = [
+    ("지원 자격", "UNIST 2027학년도 전기 1차 대학원 모집요강의 일반 지원 자격은?"),
+    ("원서접수", "서울대 2027학년도 대학원 전기 원서접수 기간은 언제인가요?"),
+    ("제출서류", "고대 대학원 2027학년도 전기 입학 시 필요한 원서는 무엇이 있어?"),
+    ("영어성적", "UNIST 2027학년도 전기 1차 지원 시 토익은 필수인가요?"),
+    ("최신 공지", "서울대 대학원 최신 입학 공지를 알려줘."),
+    ("모집단위", "UNIST 2027학년도 전기 2차 석사과정을 모집하는 학과는?"),
+    ("영어 질문", "What documents do I need for UNIST Spring 2027 first round?"),
+    ("후속 질문", "그럼 2차는?"),
+    ("대화 기억", "아까 내가 어느 학교에 대해 물었지?"),
+]
+
+_composer = st.components.v2.component(
+    "question_composer",
+    html=Path(__file__).with_name("composer.html").read_text(encoding="utf-8"),
+    js=Path(__file__).with_name("composer.js").read_text(encoding="utf-8"),
+)
 
 
 def _start_question(question: str, replace_index: int | None = None) -> None:
@@ -185,7 +205,10 @@ def render():
         for column, (label, value) in zip(st.columns(3), suggestions):
             if column.button(label, use_container_width=True):
                 suggested_question = value
-    question = st.chat_input("학교·학년도·전형을 넣어 질문해 보세요") or suggested_question
+    with st.bottom:
+        draft = _composer(data=EXAMPLES, key="question_" + st.session_state.session_id,
+                          on_submit_change=lambda: None)
+    question = draft.submit or suggested_question
     if question:
         _start_question(question)
         st.rerun()
