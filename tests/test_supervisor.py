@@ -275,6 +275,27 @@ def test_bare_english_snu_name_is_recognized_and_clarified_without_search():
     assert knowledge.calls == []
 
 
+def test_bare_unist_name_asks_for_topic_instead_of_rejecting():
+    agent, knowledge = make_agent()
+    result = agent.run("UNIST는?", "test")
+    assert result["worker"] == "clarify"
+    assert "UNIST 자료가 있습니다" in result["answer"]
+    assert knowledge.calls == []
+
+
+def test_model_cannot_reclassify_a_korean_admissions_question_as_french():
+    agent, knowledge = make_agent()
+
+    class BadLanguageModel(FakeModel):
+        def supervise(self, question, history):
+            return "reject", "Unsupported language (French)", {}
+
+    agent.model = BadLanguageModel()
+    result = agent.run("UNIST 2027년도 전기 입학 원서 접수 날은?", "test")
+    assert result["worker"] == "rag"
+    assert knowledge.calls == ["search"]
+
+
 def test_ambiguous_uldae_does_not_search_or_assume_snu():
     agent, knowledge = make_agent()
     result = agent.run("울대의 2026년도 전기 입학 접수일은?", "test")

@@ -11,7 +11,7 @@ from ..domain.models import Evidence, KnowledgePort, ModelPort
 from ..domain.language import is_english, localize_weekdays
 from ..domain.question import admissions_question
 from ..domain.context import resolve_followup
-from ..domain.dates import application_range
+from ..domain.dates import application_range, asks_application_date
 
 
 URL = re.compile(r"https://[^\s<>\]\)]+")
@@ -19,25 +19,40 @@ YEAR = re.compile(r"20\d{2}")
 SCHOOL = re.compile(r"서울대|서울대학교|고려대|고려대학교|UNIST|SNU|Seoul National|Korea University", re.I)
 REFRESH = re.compile(r"갱신|재수집|수집해|새로고침|다시\s*읽|다시\s*가져|refresh|re-crawl|update", re.I)
 OFFTOPIC = re.compile(r"\b(?:cafeteria|lunch|menu|weather|stock price|restaurants?|dining)\b|급식|식당|음식점|맛집|날씨", re.I)
-APPLICATION_DATE = re.compile(r"(?:원서|지원서)\s*접수.*(?:일|기간|언제|시작|마감)|(?:전기|후기)\s*(?:입학\s*)?접수일|application (?:window|dates?|period|deadline)", re.I)
 
 
 def direct_application_answer(question: str, evidence: list[Evidence], *, english: bool | None = None) -> str | None:
     """Format an application window only when its dates occur in retrieved evidence."""
-    if not APPLICATION_DATE.search(question):
+    if not asks_application_date(question):
         return None
     english = is_english(question) if english is None else english
-    for number, item in enumerate(evidence, 1):
-        date_range = application_range(item.snippet)
-        if not date_range:
-            continue
-        start, end = date_range.split(" to ", 1)
+    def korean_date(value: str) -> str:
+        day, _, hour = value.partition(" ")
+        year, month, date = day.split("-")
+        return f"{year}년 {int(month)}월 {int(date)}일" + (f" {hour}" if hour else "")
+    dated = [(number, item, application_range(item.snippet)) for number, item in enumerate(evidence, 1)]
+    dated = [(number, item, dates) for number, item, dates in dated if dates]
+    if (len(dated) >= 2 and all(item.source == "unist" for _, item, _ in dated)
+            and {item.admission_round for _, item, _ in dated} >= {"first", "second"}):
+        lines = []
+        for number, item, dates in dated:
+            start, end = dates.split(" to ", 1)
+            round_number = "1" if item.admission_round == "first" else "2"
+            year = item.academic_year or "해당"
+            spring = bool(re.search(r"전기|spring", question + " " + item.title, re.I))
+            if english:
+                season = "spring" if spring else "fall"
+                round_label = "first" if round_number == "1" else "second"
+                lines.append(f"UNIST {year} {season} {round_label}-round applications: {start} through {end}. [{number}]")
+            else:
+                season = "전기" if spring else "후기"
+                lines.append(f"UNIST {year}학년도 {season} {round_number}차 원서접수: {korean_date(start)}부터 {korean_date(end)}까지. [{number}]")
+        return "\n".join(lines)
+    if dated:
+        number, _, dates = dated[0]
+        start, end = dates.split(" to ", 1)
         if english:
             return f"The application window is {start} through {end}. [{number}]"
-        def korean_date(value: str) -> str:
-            day, _, hour = value.partition(" ")
-            year, month, date = day.split("-")
-            return f"{year}년 {int(month)}월 {int(date)}일" + (f" {hour}" if hour else "")
         return f"원서접수 기간은 {korean_date(start)}부터 {korean_date(end)}까지입니다. [{number}]"
     if english:
         return "I could not verify the application dates in the retrieved official excerpts. The cited notice does not state the window. [1]"
@@ -177,7 +192,7 @@ class AdmissionsAgent:
                 year = asked_year(query)
                 if year:
                     candidates = [item for item in candidates if item.academic_year == int(year.group())]
-                if APPLICATION_DATE.search(query):
+                if asks_application_date(query):
                     dated = next((item for item in candidates if application_range(item.snippet)), None)
                     if dated:
                         candidates = [dated, *[item for item in candidates if item is not dated]]

@@ -13,7 +13,7 @@ import yaml
 from pgvector.psycopg import register_vector
 
 from ..domain.models import Evidence
-from ..domain.dates import application_range
+from ..domain.dates import application_range, asks_application_date
 from . import database
 from .embedding import MODEL as EMBEDDING_MODEL, _vectors
 from .scraper import Collector
@@ -50,8 +50,7 @@ class PgKnowledge:
         source = source_for_school(query)
         year_match = re.search(r"20\d{2}", query)
         year = int(year_match.group()) if year_match else None
-        if (source and year and (source != "unist" or requested_round)
-                and re.search(r"(?:원서|지원서)\s*접수.*(?:일|기간|언제|시작|마감)|(?:전기|후기)\s*(?:입학\s*)?접수일|application (?:window|dates?|period|deadline)", query, re.I)):
+        if source and year and asks_application_date(query):
             semester = "spring" if "전기" in query or re.search(r"spring", query, re.I) else "fall" if "후기" in query or re.search(r"fall", query, re.I) else None
             with database.connection() as conn:
                 rows = conn.execute("""SELECT d.source,d.title,d.url,c.text_content,d.published_at,
@@ -66,17 +65,26 @@ class PgKnowledge:
                                        ORDER BY CASE WHEN d.source_type='pdf' THEN 0 ELSE 1 END,
                                                 c.page_number NULLS LAST,c.chunk_index
                                        LIMIT 200""", (source, year, semester, semester)).fetchall()
+            verified = []
+            seen_rounds = set()
             for row in rows:
                 (row_source,title,url,snippet,published,academic_year,collected,source_type,
                  parent_url,admission_round,page_number) = row
                 if requested_round and admission_round not in (requested_round, None):
                     continue
-                if application_range(snippet):
-                    return [Evidence(source=row_source,title=title,url=url,snippet=snippet,score=1.0,
+                if source == "unist" and not requested_round and admission_round not in {"first", "second"}:
+                    continue
+                if application_range(snippet) and admission_round not in seen_rounds:
+                    verified.append(Evidence(source=row_source,title=title,url=url,snippet=snippet,score=1.0,
                                      published_at=published.isoformat() if published else None,
                                      academic_year=academic_year,collected_at=collected.isoformat() if collected else None,
                                      source_type=source_type,parent_url=parent_url,admission_round=admission_round,
-                                     page_number=page_number,retrieval_method="verified_date_lookup")]
+                                     page_number=page_number,retrieval_method="verified_date_lookup"))
+                    seen_rounds.add(admission_round)
+                    if source != "unist" or requested_round or len(verified) == 2:
+                        break
+            if verified:
+                return sorted(verified, key=lambda item: {"first": 0, "second": 1}.get(item.admission_round, 2))
         vector = np.array(_vectors(self.ollama_url, [query])[0], dtype=np.float32)
         rows = candidates(query, vector, source, year=year, count=50)
         evidence = [Evidence(source=r["source"], title=r["title"], url=r["url"],
@@ -121,7 +129,7 @@ class PgKnowledge:
                 pass
         if (evidence and evidence[0].source_type == "pdf"
                 and evidence[0].parent_url
-                and re.search(r"원서\s*접수|application.*(?:window|dates|open|close)", query, re.I)):
+                and asks_application_date(query)):
             parent = self.by_url(evidence[0].parent_url)
             if parent and parent.academic_year == year and application_range(parent.snippet):
                 parent.retrieval_method = "verified_parent_notice"

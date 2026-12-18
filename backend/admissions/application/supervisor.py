@@ -26,6 +26,7 @@ STATUS = re.compile(r"시스템|봇\s*상태|색인\s*상태|몇\s*건|문서\s*
 URL = re.compile(r"https://[^\s<>\]\)]+")
 OFFICIAL_ADMISSIONS_URL = re.compile(r"https://(?:admission\.snu\.ac\.kr|graduate\.korea\.ac\.kr|adm-g\.unist\.ac\.kr)/", re.I)
 BARE_SNU = re.compile(r"^\s*(?:Seoul\s+National\s+University|SNU)(?:\s+graduate\s+admissions?)?\s*[?.!]?\s*$", re.I)
+BARE_SUPPORTED = re.compile(r"^\s*(?:UNIST|서울대(?:학교)?|고려대(?:학교)?|Korea University)(?:은|는|의)?\s*[?.!]?\s*$", re.I)
 AMBIGUOUS_ULDAE = re.compile(r"(?<!서)울대")
 
 
@@ -99,6 +100,8 @@ class SupervisorAgent:
                 worker, reason = "clarify", "No recent admissions topic supports this follow-up"
         elif BARE_SNU.fullmatch(question):
             worker, reason = "clarify", "Seoul National University is supported; admission year and topic are missing"
+        elif BARE_SUPPORTED.fullmatch(question):
+            worker, reason = "clarify", "Supported university is known; admission year and topic are missing"
         elif STATUS.search(question):
             worker, reason = "rag", "Read-only bot status request: delegate to the RAG agent status tool"
         elif not requested_outcomes_in_scope(question):
@@ -109,6 +112,11 @@ class SupervisorAgent:
         elif self.model and hasattr(self.model, "supervise"):
             try:
                 worker, reason, usage = self.model.supervise(question, state.get("history", []))
+                if (worker == "reject" and state["language"] in {"ko", "en"}
+                        and re.search(r"unsupported language|French|Spanish|Japanese|Chinese|language not supported", reason, re.I)
+                        and SUPPORTED.search(question)
+                        and requested_outcomes_in_scope(question)):
+                    worker, reason = "rag", "Code language detector accepted the question; ignore model language misclassification"
                 reason = "Local Qwen supervisor: " + reason
                 if worker == "clarify" and SUPPORTED.search(question) and ADMISSIONS.search(question) and re.search(r"20\d{2}", question):
                     worker, reason = "rag", "Supported school, year, and admissions intent override an uncertain model route"
@@ -170,6 +178,10 @@ class SupervisorAgent:
             elif BARE_SNU.fullmatch(admissions_question(state["question"])):
                 answer = ("Seoul National University (SNU) is supported. Which admission year and topic are you asking about?"
                           if english else "서울대학교(SNU) 자료를 확인할 수 있습니다. 몇 학년도, 어떤 입시 정보가 필요하신가요?")
+            elif BARE_SUPPORTED.fullmatch(admissions_question(state["question"])):
+                school = BARE_SUPPORTED.fullmatch(admissions_question(state["question"])).group().strip("은는의 ?.! ")
+                answer = (f"{school} is indexed. Which admission year and topic do you mean?" if english else
+                          f"{school} 자료가 있습니다. 몇 학년도, 어떤 전형이나 입시 정보가 필요하신가요?")
             else:
                 answer = ("Which university and admission year do you mean? I cover SNU, Korea University, and UNIST."
                           if english else "어느 대학의 몇 학년도 입시 정보인가요? 서울대·고려대·UNIST를 확인할 수 있습니다.")

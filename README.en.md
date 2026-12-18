@@ -21,7 +21,7 @@ On 2026-12-17, one approved UNIST notice was inserted. That URL went from **0→
 | Component | Current implementation |
 | --- | --- |
 | Official sources | Three university admissions websites: SNU, Korea University, UNIST |
-| Index | 80 HTML notices + 3 PDFs = **83 documents**, **287 embedded chunks** |
+| Index | 80 HTML notices + 4 PDFs = **84 documents**, **363/363 embedded chunks** (UNIST: 22 documents, 142 chunks) |
 | Local models | Ollama `qwen2.5:3b` for generation; `bge-m3` for embeddings |
 | Retrieval | pgvector cosine + PostgreSQL full-text search → RRF → local BGE reranker |
 | Agent | LangGraph supervisor selects RAG, approved official web, clarification, or refusal; UI shows tool reasons |
@@ -45,6 +45,8 @@ HTML and PDF pipelines use **800-character chunks with 120-character overlap**. 
 For conversational context, Streamlit sends recent questions and answers to the API, and the backend keeps recent turns for the same session in process memory. Full chat history is not stored in PostgreSQL. `agent_events` retains operational tool names, outcomes, and durations while raw question fields are removed. “Which university did I ask about earlier?” scans recent **user questions** for the last named school. “What did I ask earlier?” returns the previous user question, including one the bot declined as out of scope.
 
 The supervisor does **not treat a university name as admissions intent**. It checks whether the current request asks for graduate admissions facts and rejects detected mixed unrelated requests before retrieval. Short follow-ups inherit context only when the preceding admissions topic is valid. This domain gate replaces a growing list of distance or parking exceptions. Its vocabulary and the small local model can still misclassify unfamiliar phrasing, so both in-scope and out-of-scope questions are covered by regression tests.
+
+Code determines whether a question is Korean or English, so Qwen cannot reject a clear admissions question by mislabeling its language. A bare `UNIST?` asks for the missing intake; a 2027 UNIST spring application-date question cites both first- and second-round windows from the indexed official PDFs.
 
 Try `When is the 2027 spring graduate application period for Seoul National University?` A bare `Seoul National University graduate admissions?` is recognized as SNU and asks for the missing year and topic.
 

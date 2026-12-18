@@ -190,3 +190,25 @@ def test_application_date_missing_from_notice_is_admitted_without_repetition():
     assert "확인하지 못했습니다" in result["answer"]
     assert "[1]" in result["answer"]
     assert len(result["answer"]) < 100
+
+
+def test_unist_unspecified_round_lists_both_verified_windows():
+    first = Evidence(source="unist", title="2027학년도 UNIST 전기 1차 모집요강", url="https://example.org/first.pdf",
+                     snippet="원서접수 2026. 7. 6.(월), 10:00 ~ 7. 15.(수), 18:00",
+                     score=1.0, academic_year=2027, source_type="pdf", admission_round="first", page_number=1)
+    second = Evidence(source="unist", title="2027학년도 UNIST 전기 2차 모집요강", url="https://example.org/second.pdf",
+                      snippet="원서접수 2026. 10. 6.(화), 10:00 ~ 10. 15.(목), 18:00",
+                      score=1.0, academic_year=2027, source_type="pdf", admission_round="second", page_number=1)
+
+    class DateKnowledge(FakeKnowledge):
+        def search(self, query, limit=5):
+            return [first, second]
+
+    class NoAnswerModel(FakeModel):
+        def answer(self, question, history, evidence):
+            raise AssertionError("verified dates should not need Qwen generation")
+
+    result = AdmissionsAgent(DateKnowledge(), NoAnswerModel()).run("UNIST 2027년도 전기 입학 원서 접수 날은?", "test")
+    assert "1차 원서접수: 2026년 7월 6일 10:00부터 2026년 7월 15일 18:00까지. [1]" in result["answer"]
+    assert "2차 원서접수: 2026년 10월 6일 10:00부터 2026년 10월 15일 18:00까지. [2]" in result["answer"]
+    assert len(result["sources"]) == 2
