@@ -1,6 +1,6 @@
 # 대학원 입시 정보 에이전트
 
-서울대학교(Seoul National University, **SNU**)·고려대학교(Korea University)·UNIST의 **공식 공지와 모집요강**을 검색해 출처와 함께 답하는 로컬 LLM 서비스입니다. 질문은 한국어와 영어로 받습니다.
+서울대·고려대·UNIST의 대학원 입시 공지와 모집요강, 컴퓨터공학 계열 교수진·연구실을 한국어와 영어로 조회합니다. LangGraph가 질문에 맞는 근거를 선택하고, 로컬 Qwen과 검증 규칙이 답변을 구성합니다.
 
 [English](README.en.md) · [발표 자료: Brief 5장 + 상세](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42) · [전체 실험](evaluation/EXPERIMENTS.md) · [설계·시연 근거](PRESENTATION_PLAN.md)
 
@@ -20,8 +20,8 @@
 
 | 항목 | 현재 상태 |
 | --- | --- |
-| 공식 출처 | 서울대·고려대·UNIST, 3개 사이트 |
-| 색인 | HTML 80건 + PDF 4건 = **84문서**, **363/363 임베딩 청크** (UNIST 22문서·142청크) |
+| 입시 색인 | 서울대 22건 · 고려대 40건 · UNIST 22건. HTML 80건과 PDF 4건, **363/363청크 임베딩** |
+| 별도 조회 | 검토한 학교 정보 19건과 컴퓨터공학 계열 명단 캐시는 입시 색인 84건에서 제외 |
 | 생성·임베딩 | Ollama `qwen2.5:3b` · `bge-m3`, 로컬 실행 |
 | 검색 | pgvector 코사인 + PostgreSQL 전문 검색 → RRF → 로컬 BGE 재랭커 |
 | 에이전트 | LangGraph Supervisor가 학교 정보·RAG·공식 웹·되묻기·거절을 선택; 도구 이유를 화면에 표시 |
@@ -32,6 +32,8 @@ flowchart LR
   SRC[공식 공지 · PDF] --> ETL[HTML/PDF 수집 · 청킹 · BGE-M3]
   ETL --> DB[(PostgreSQL + pgvector)]
   UI[Streamlit] --> API[FastAPI] --> SUP[LangGraph Supervisor]
+  SUP --> PROGRAMS[Degree tables] --> DB
+  WEB --> DIRECTORY[CS directories and lab notices]
   SUP --> PROFILE[University profile] --> DB
   SUP --> RAG[Hybrid search + RRF] --> DB
   RAG --> RR[BGE reranker] --> Q[Ollama / Qwen2.5 3B]
@@ -64,10 +66,13 @@ Supervisor는 질문에서 학교·항목·캠퍼스·비교 여부를 구분합
 | --- | --- |
 | 최신 입학 공지 | `search_official_web`이 해당 학교 입학 게시판 첫 페이지에서 관련 공지 최대 2건을 읽습니다. 색인은 그대로 유지합니다. |
 | 지정한 공식 공지 갱신 | `refresh_official_page`가 허용된 URL 한 건을 다시 수집하고 변경분을 색인합니다. |
-| 이번 학기 석사 모집 학과 | 학교·학년도·전기/후기를 명시하면 색인된 모집요강과 공지를 검색할 수 있습니다. 학과별 석사 모집 여부를 전수 검증하는 기능은 없습니다. |
-| 교수 명단·연구실별 모집 여부 | 실시간 조회를 지원하지 않습니다. 학교의 연구 개요는 개별 연구실의 모집 근거가 아닙니다. |
+| 교수·연구실 | `search_faculty`와 `search_labs`가 [서울대](https://cse.snu.ac.kr/ko/people/faculty)·[고려대](https://cs.korea.ac.kr/cs/intro/fulltime_faculty.do)·[UNIST](https://cse.unist.ac.kr/cse/people/people.do)의 컴퓨터공학 계열 명단을 조회합니다. PostgreSQL 캐시는 24시간 재사용하며 ‘실시간’이나 ‘새로고침’을 붙이면 다시 읽습니다. |
+| 연구실 모집 | `search_lab_notices`가 학과 공지 첫 페이지에서 교수·연구실명이 포함된 학생 모집 제목을 확인합니다. 실제 지원 가능 여부와 마감일은 원문 확인이 필요합니다. |
+| 학위별 모집단위 | `search_programs`는 서울대 2026·2027 전기와 UNIST 2027 전기 1·2차의 색인된 PDF 표를 읽습니다. 서울대는 일반대학원 인원 열, UNIST는 학위별 장학 유형 세 칸을 사용합니다. 병합 등으로 판독이 어려운 행은 제외합니다. |
 
-DB에 자료가 없다고 자동으로 웹을 검색하지 않습니다. Streamlit 호출 흐름에서 `search_kb`는 저장된 자료 검색을 뜻합니다.
+‘서울대 NLP 연구실’ → ‘그럼 고려대는?’ 또는 ‘이번에 석사 모집하는 과는?’ → ‘서울대 2027 전기’로 시연할 수 있습니다. 학교 한 곳당 최대 8건, 여러 학교는 각 4건을 표시합니다. 비교 시 Qwen은 원문에서 추출한 키워드 후보만 선택합니다. 교수 개인 연락처와 평판은 제공하지 않습니다. 한 명을 지정해야 공개 업무용 메일을 표시하며, UNIST는 [이메일 수집 제한](https://www.unist.ac.kr/unist/etc/email.do)에 따라 공식 프로필로 연결합니다.
+
+한 학교의 색인 검색 결과가 0건이거나 학위별 표가 없으면 입학 공지를 한 번 더 확인합니다. 고려대 요강의 다운로드 경로는 자동 수집 제한 대상입니다. 확인되지 않은 모집단위는 추정하지 않습니다. [신규 API 평가](evaluation/DISCOVERY_RESULTS.md)는 `python -X utf8 evaluation/discovery_smoke.py`로 실행합니다.
 
 ## 로컬 실행
 
@@ -104,7 +109,13 @@ docker compose --profile tools run --rm crawler search 'UNIST 2027 전기 1차 �
 
 ## 평가와 관측
 
-학교 정보 추가 후 자동 테스트 **140건**과 [API 시나리오 30/30](evaluation/PROFILE_RESULTS.md)이 통과했습니다. API 30건을 한 번씩 순서대로 실행한 결과 중앙값은 **61ms**, p95는 **1,136ms**였습니다. 직접 조회가 많은 구성이라 일반 RAG 생성 지연과 구분해야 합니다. [일정·거절 시나리오 기록](evaluation/USER_SCENARIOS.md)에는 이전 실패와 선별 재검증 결과를 남겼습니다.
+| 검증 범위 | 결과 | 확인한 동작 |
+| --- | ---: | --- |
+| 자동 테스트 | 150/150 | 모집표 판독, 안전 규칙, 여러 턴에 걸친 조건 변경 |
+| [학교 정보 API](evaluation/PROFILE_RESULTS.md) | 30/30 | 한영 답변, 학교 비교, 후속 질문 |
+| [교수·연구실·모집단위 API](evaluation/DISCOVERY_RESULTS.md) | 30/30 | 실시간 조회, 근거 인용, 자료 부족 시 재조회 및 답변 보류 |
+
+마지막 모집단위·연구실 평가에서 30문항을 순차 실행한 결과 중앙값은 **35.5ms**, p95는 **2,784ms**였습니다. 캐시와 직접 조회가 포함돼 일반 RAG 생성 속도를 대표하지 않습니다. [일정·거절 사례](evaluation/USER_SCENARIOS.md)에는 이전 실패와 선별 재검증 결과가 있습니다.
 
 같은 세션에서 **완전히 동일한 올해 학년도·학교 질문**을 다시 하면, 출처와 인용이 있는 답변을 메모리 캐시에서 재사용합니다. 이전 맥락을 가리키는 질문과 최신 공지 질문은 캐시하지 않습니다. 실제 단일 재질문에서 첫 답변 **22.7초**, 캐시 응답 **0.1초 미만**이었으며 이는 반복 질문 사례 하나의 관측값입니다. 신규 질문의 CPU 모델 생성 시간은 줄지 않습니다.
 

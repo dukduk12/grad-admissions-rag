@@ -1,6 +1,6 @@
 # Graduate Admissions Agent
 
-A local LLM service that answers graduate admissions questions with citations from official notices and guides for **Seoul National University (SNU / 서울대학교)**, **Korea University**, and **UNIST**. It accepts Korean and English questions.
+Ask in Korean or English about graduate admissions, degree intake and computer science labs at **Seoul National University (SNU)**, **Korea University** and **UNIST**. LangGraph chooses an evidence source. Local Qwen and validation rules produce the response.
 
 [한국어](README.md) · [Presentation: five-slide brief + detail](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42) · [Experiments](evaluation/EXPERIMENTS.md) · [Design and demo evidence](PRESENTATION_PLAN.md)
 
@@ -20,8 +20,8 @@ On 2026-12-17, one approved UNIST notice was inserted. That URL went from **0→
 
 | Component | Current implementation |
 | --- | --- |
-| Official sources | Three university admissions websites: SNU, Korea University, UNIST |
-| Index | 80 HTML notices + 4 PDFs = **84 documents**, **363/363 embedded chunks** (UNIST: 22 documents, 142 chunks) |
+| Admissions index | SNU 22 · Korea University 40 · UNIST 22. The index covers 80 HTML pages and 4 PDFs with **363/363 chunks embedded**. |
+| Separate lookups | The 19 reviewed profile records and cached CS directories are separate from the 84 indexed documents. |
 | Local models | Ollama `qwen2.5:3b` for generation; `bge-m3` for embeddings |
 | Retrieval | pgvector cosine + PostgreSQL full-text search → RRF → local BGE reranker |
 | Agent | LangGraph supervisor selects university profiles, RAG, approved official web, clarification, or refusal; UI shows tool reasons |
@@ -32,6 +32,8 @@ flowchart LR
   SRC[Official notices · PDFs] --> ETL[HTML/PDF ingestion · chunks · BGE-M3]
   ETL --> DB[(PostgreSQL + pgvector)]
   UI[Streamlit] --> API[FastAPI] --> SUP[LangGraph supervisor]
+  SUP --> PROGRAMS[Degree tables] --> DB
+  WEB --> DIRECTORY[CS directories and lab notices]
   SUP --> PROFILE[University profile] --> DB
   SUP --> RAG[Hybrid search + RRF] --> DB
   RAG --> RR[BGE reranker] --> Q[Ollama / Qwen2.5 3B]
@@ -64,10 +66,13 @@ Try `When is the 2027 spring graduate application period for Seoul National Univ
 | --- | --- |
 | Latest admissions notices | `search_official_web` reads up to two relevant notices from the first page of the selected school's admissions board without changing the index. |
 | Refresh a specific notice | `refresh_official_page` fetches one approved URL and indexes changes. |
-| Departments accepting master's applications | Specify the university, admission year and semester to search indexed guides and notices. The service cannot verify a complete department-by-degree intake list. |
-| Faculty directories and lab openings | Live lookup is unsupported. University research summaries cannot establish individual lab openings. |
+| Faculty and labs | `search_faculty` and `search_labs` use the CS directories at [SNU](https://cse.snu.ac.kr/ko/people/faculty), [Korea University](https://cs.korea.ac.kr/cs/intro/fulltime_faculty.do) and [UNIST](https://cse.unist.ac.kr/cse/people/people.do). The PostgreSQL cache lasts 24 hours. Include “refresh” to bypass it. |
+| Lab openings | `search_lab_notices` checks first-page department notice titles for matching names and student recruitment. Verify deadlines and availability in the original announcement. |
+| Graduate intake | `search_programs` reads indexed SNU spring 2026 and 2027 general graduate quotas and UNIST spring 2027 rounds 1 and 2 funding marks by degree. Ambiguous merged rows are excluded. |
 
-A missing database record does not trigger an automatic web search. In the Streamlit trace, `search_kb` means retrieval from stored documents.
+Try “Which SNU professors work on NLP?” followed by “What about Korea University?” Results are capped at eight per school or four per school for comparisons. Qwen selects comparison keywords from source phrases. Private contacts and reputation requests are declined. Official business emails require a named individual. UNIST links to profiles under its [email collection restrictions](https://www.unist.ac.kr/unist/etc/email.do).
+
+When a single-school index search returns zero hits or a degree table is missing, the agent checks approved admission notices once. Korea University's guide download path restricts automated collection. Unverified openings remain unknown. Run the [additional API evaluation](evaluation/DISCOVERY_RESULTS.md) with `python -X utf8 evaluation/discovery_smoke.py`.
 
 ## Run locally
 
@@ -104,7 +109,13 @@ docker compose --profile tools run --rm crawler search 'UNIST 2027 전기 1차 �
 
 ## Evaluation and monitoring
 
-The profile release passed **140 automated tests** and [30/30 API scenarios](evaluation/PROFILE_RESULTS.md). A single sequential API run measured **61 ms median** and **1,136 ms p95**. The set includes many direct lookups, so these timings do not represent general RAG generation latency. The [schedule and refusal log](evaluation/USER_SCENARIOS.md) documents earlier failures and targeted retests.
+| Test suite | Passed | Coverage |
+| --- | ---: | --- |
+| Automated tests | 150/150 | Degree columns, safety and multi-turn changes to intake constraints |
+| [University profiles](evaluation/PROFILE_RESULTS.md) | 30/30 | Bilingual responses, school comparisons and follow-ups |
+| [Faculty, labs and programs](evaluation/DISCOVERY_RESULTS.md) | 30/30 | Live queries, citations, web fallback and abstention |
+
+The latest sequential run of the 30 faculty, lab and program cases measured **35.5 ms median** and **2,784 ms p95**. Cached responses and direct lookups make this a poor estimate of general RAG generation time. The [schedule and refusal log](evaluation/USER_SCENARIOS.md) documents earlier failures and targeted retests.
 
 An **identical, self-contained question** about the current admission year and a named university can reuse an answer with a valid citation from the in-process cache within the same session. Context-dependent questions and latest-notice requests bypass it. In one live repeat, the first answer took **22.7 s** and the cache hit took **under 0.1 s**; this is a single repeated-question observation. It does not speed up new CPU-generated answers.
 
