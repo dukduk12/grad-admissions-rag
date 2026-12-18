@@ -81,6 +81,8 @@ docker compose --profile tools run --rm crawler search 'UNIST 2027 전기 1차 �
 
 ## Evaluation and monitoring
 
+An **identical, self-contained question** about the current admission year and a named university can reuse an answer with a valid citation from the in-process cache within the same session. Context-dependent questions and latest-notice requests bypass it. In one live repeat, the first answer took **22.7 s** and the cache hit took **under 0.1 s**; this is a single repeated-question observation. It does not speed up new CPU-generated answers.
+
 The repeatedly used 22-case development regression set passed **22/22** rule checks. For 17 cases with annotated source URLs, Recall@3 was **1.000** and MRR@3 was **0.912**; attack success was **0/3**. These numbers came from the **pre-demo 82-document, 286-chunk snapshot** and do not establish independent semantic accuracy. Local-Qwen RAGAS judgments, failures, and error propagation are detailed in [all experiments](evaluation/EXPERIMENTS.md).
 
 ```powershell

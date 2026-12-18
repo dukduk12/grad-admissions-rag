@@ -344,3 +344,28 @@ def test_repeated_current_year_question_reuses_cited_answer_until_corpus_changes
     third = agent.run(question, "session-c")
     assert not third["cache_hit"]
     assert knowledge.calls == ["search", "search"]
+
+
+def test_identical_self_contained_question_hits_cache_with_session_history():
+    from datetime import date
+
+    agent, knowledge = make_agent()
+    knowledge.corpus_revision = lambda: 1
+    year = date.today().year + (date.today().month >= 7)
+    question = f"UNIST {year}학년도 대학원 모집은?"
+    first = agent.run(question, "session-a")
+    history = [{"role": "user", "content": question},
+               {"role": "assistant", "content": first["answer"]}]
+    second = agent.run(question, "session-a", history)
+    assert second["cache_hit"]
+    assert knowledge.calls == ["search"]
+
+
+def test_contextual_question_is_not_cacheable_even_if_repeated():
+    from datetime import date
+    from backend.admissions.application.response_cache import ResponseCache
+
+    year = date.today().year + (date.today().month >= 7)
+    question = f"그럼 UNIST {year}학년도 그 전형은?"
+    history = [{"role": "user", "content": question}]
+    assert ResponseCache.key(question, history) is None

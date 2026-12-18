@@ -11,6 +11,7 @@ import re
 SCHOOL = re.compile(r"서울대|서울대학교|고려대|고려대학교|UNIST|SNU|Seoul National|Korea University", re.I)
 YEAR = re.compile(r"20\d{2}")
 VOLATILE = re.compile(r"최신|최근|현재|오늘|지금|실시간|새로|갱신|재수집|latest|recent|current|today|now|refresh|https?://", re.I)
+CONTEXTUAL = re.compile(r"그럼|그러면|그\s*(?:학교|전형|학년도)|앞서|아까|방금|이전|what about|how about|previous|above|same|that|those|this", re.I)
 
 
 class ResponseCache:
@@ -22,14 +23,19 @@ class ResponseCache:
 
     @staticmethod
     def key(question, history):
-        if history or VOLATILE.search(question) or not SCHOOL.search(question):
+        normalized = " ".join(question.casefold().split())
+        if VOLATILE.search(question) or CONTEXTUAL.search(question) or not SCHOOL.search(question):
+            return None
+        if history and not any(item.get("role") == "user" and
+                               " ".join(str(item.get("content") or "").casefold().split()) == normalized
+                               for item in history):
             return None
         year = YEAR.search(question)
         today = datetime.now(ZoneInfo("Asia/Seoul"))
         admission_year = today.year + (today.month >= 7)
         if not year or int(year.group()) != admission_year:
             return None
-        return " ".join(question.casefold().split())
+        return normalized
 
     def get(self, key, revision):
         with self._lock:
