@@ -12,8 +12,8 @@ from frontend.api_client import stream_chat
 
 
 def render():
-    st.title("대학원 입시 도우미")
-    st.caption("서울대 · 고려대 · UNIST 공식 공지를 바탕으로 한국어·영어 질문에 답합니다. 답변의 출처와 내부 동작도 확인할 수 있습니다.")
+    st.title("자료 탐색")
+    st.caption("공식 자료를 검색하고 답변의 출처와 처리 과정을 확인합니다.")
     if "session_id" not in st.session_state:
         st.session_state.session_id = str(uuid4())
     if "turns" not in st.session_state:

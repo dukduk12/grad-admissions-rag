@@ -8,7 +8,7 @@ from frontend.api_client import get
 from frontend.views import chat, crawl, database, prompts
 
 
-st.set_page_config(page_title="대학원 입시 도우미", page_icon="🎓", layout="wide")
+st.set_page_config(page_title="자료 탐색", page_icon="🔎", layout="wide")
 
 PAGES = {"chat": chat.render, "crawl": crawl.render,
          "database": database.render, "prompts": prompts.render}
@@ -16,8 +16,8 @@ st.session_state.setdefault("active_page", "chat")
 st.session_state.setdefault("turns", [])
 
 with st.sidebar:
-    st.title("대학원 입시 도우미")
-    if st.button("🎓 입시 상담", key="nav_chat", use_container_width=True,
+    st.title("자료 탐색")
+    if st.button("🔎 질문하기", key="nav_chat", use_container_width=True,
                  type="primary" if st.session_state.active_page == "chat" else "secondary"):
         st.session_state.active_page = "chat"
 
