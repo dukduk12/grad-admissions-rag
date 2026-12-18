@@ -133,14 +133,17 @@ class OllamaModel:
             normalized = application_range(item.snippet)
             range_line = f"\nVerified application date range in this excerpt: {normalized}" if normalized else ""
             page_line = f"; PDF page: {item.page_number}" if item.page_number else ""
-            excerpt = item.snippet
+            if len(item.context_pages) > 1:
+                page_line = "; PDF pages: " + ", ".join(map(str, item.context_pages))
+            excerpt = item.context_text or item.snippet
             if re.search(r"지원\s*자격|eligibility", question, re.I) and item.source_type == "pdf":
                 section = re.search(r"지원\s*자격\s*(.*?)(?:지원자\s*유의사항|제출서류|$)", excerpt, re.S)
                 if section:
-                    excerpt = "지원 자격\n" + section.group(1).strip()
+                    if not item.context_text:
+                        excerpt = "지원 자격\n" + section.group(1).strip()
                     if language == "English" and re.search(r"석사과정.*?학사학위", excerpt, re.S) and re.search(r"박사과정.*?석사학위", excerpt, re.S):
                         excerpt += "\n" + self.degree_mapping_prompt
-            item.prompt_excerpt = _neutralize_excerpt_delimiter(excerpt[:800])
+            item.prompt_excerpt = _neutralize_excerpt_delimiter(excerpt if item.context_text else excerpt[:800])
             lines.append(f"[{i}] {_neutralize_excerpt_delimiter(item.title)}\nURL: {item.url}\nPublished: {item.published_at or 'unknown'}; Academic year: {item.academic_year or 'unknown'}; Collected: {item.collected_at or 'unknown'}; Admission round: {item.admission_round or 'unknown'}{page_line}{range_line}\nTEXT: {item.prompt_excerpt}")
         available_citations = ", ".join(f"[{number}]" for number in range(1, len(evidence) + 1))
         system = (self.answer_prompt.replace("{{language}}", language)

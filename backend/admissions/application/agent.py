@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 from langgraph.graph import END, START, StateGraph
 
 from ..domain.profile import HYBRID, topics
+from ..domain import requirements
 from ..domain.models import Evidence, KnowledgePort, ModelPort
 from ..domain.language import is_english, localize_weekdays
 from ..domain.question import admissions_question
@@ -202,9 +203,11 @@ class AdmissionsAgent:
             else:
                 query = str(args.get("query") or state["question"])[:1000]
                 candidates = self.knowledge.search(query, limit=10)
+                if kind := requirements.topic(query):
+                    candidates = [item for item in candidates if requirements.relevant(item, kind)]
                 for topic in topics(query):
                     if topic in HYBRID:
-                        candidates = [item for item in candidates if re.search(HYBRID[topic], item.snippet, re.I)]
+                        candidates = [item for item in candidates if re.search(HYBRID[topic], item.context_text or item.snippet, re.I)]
                 year = asked_year(query)
                 if year:
                     candidates = [item for item in candidates if item.academic_year == int(year.group())]
@@ -216,7 +219,9 @@ class AdmissionsAgent:
                     evidence = candidates[:3]
                 if re.search(r"지원\s*자격|eligibility", query, re.I) and evidence and evidence[0].source_type == "pdf" and re.search(r"지원\s*자격", evidence[0].snippet):
                     evidence = evidence[:1]
-                result = {"query": query, "hits": len(evidence), "sources": [{"url": e.url, "score": e.score} for e in evidence]}
+                result = {"query": query, "hits": len(evidence), "sources": [
+                    {"url": e.url, "score": e.score, "anchor": e.chunk_index,
+                     "chunks": e.context_indices, "pages": e.context_pages} for e in evidence]}
             elapsed = int((time.monotonic() - started) * 1000)
             steps.append({"tool": name, "reason": reason, "duration_ms": elapsed, "result": result})
             self.knowledge.log_step(state["session_id"], name, reason, elapsed, result)
@@ -257,7 +262,7 @@ class AdmissionsAgent:
             answer = ("요청하신 학년도에 대해 확인된 공식 근거가 없습니다. 학교와 전형을 구체적으로 알려주시거나 공식 입학 공지를 확인해 주세요."
                       if not english else "I could not verify this admission year from the indexed official notices. Please specify the university and program or check the official admissions page.")
             query = str(state.get("args", {}).get("query") or question)
-            if any(k in HYBRID for k in topics(query)):
+            if requirements.topic(query) or any(k in HYBRID for k in topics(query)):
                 answer = ("No matching official information was found in the indexed documents." if english else
                           "색인된 공식 자료에서 해당 항목을 확인하지 못했습니다.")
             if schedule_fields(query):

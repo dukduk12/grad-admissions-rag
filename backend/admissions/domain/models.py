@@ -23,12 +23,18 @@ class Evidence:
     rerank_score: float | None = None
     ranking_bonus: float | None = None
     prompt_excerpt: str | None = None
+    chunk_id: int | None = None
+    chunk_index: int | None = None
+    context_indices: tuple[int, ...] = ()
+    context_pages: tuple[int, ...] = ()
+    context_text: str | None = None
 
     def json(self) -> dict[str, Any]:
         return asdict(self)
 
 
 class KnowledgePort(Protocol):
+    def checklist(self, kind: str) -> tuple[Evidence, bool]: ...
     def university_profiles(self, schools: list[str], category: str, campus: str) -> list[tuple]: ...
     def search(self, query: str, limit: int = 5) -> list[Evidence]: ...
     def live_search(self, query: str, limit: int = 2, *, fallback: bool = False) -> list[Evidence]: ...

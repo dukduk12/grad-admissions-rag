@@ -6,8 +6,8 @@ from typing import Any, Callable, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from ..domain import faculty, programs
-from . import discovery
+from ..domain import faculty, programs, requirements
+from . import discovery, checklist
 from ..domain.language import question_language
 from ..domain.profile import Profile, resolve, HYBRID, BLOCK, NAMES, topics, schools
 from .profile import ProfileTool
@@ -35,6 +35,7 @@ AMBIGUOUS_ULDAE = re.compile(r"(?<!서)울대")
 
 
 class SupervisorState(TypedDict, total=False):
+    requirement: tuple[str, str] | None
     profile: Profile | None
     discovery: str
     question: str
@@ -87,6 +88,7 @@ class SupervisorAgent:
         profile = None
         profile_prompt = False
         query = discovery.resolve_query(question, state.get("history", []))
+        requirement = requirements.resolve(question, state.get("history", []))
         if state["language"] == "unsupported":
             worker, reason = "reject", "Only Korean and English questions are accepted"
         elif SCHOOL_RECALL.search(question):
@@ -110,6 +112,12 @@ class SupervisorAgent:
                 worker, reason = "clarify", "Specify a supported faculty directory"
             else:
                 worker, reason = "web", "Look up public academic information in approved CS directories"
+        elif requirement and not requirement[1]:
+            worker, reason = "clarify", "Identify the school before answering document requirements"
+        elif requirement and schools(requirement[1]) == ["korea"]:
+            worker, reason = "web", "Use the domestic application checklist instead of post-admission notices"
+        elif requirement:
+            worker, reason = "rag", "Search for application requirements in the selected university's documents"
         elif programs.is_program(query) and not BLOCK.search(query):
             year, term, degree, _ = programs.slots(query)
             worker = "programs" if year and term and degree is not None and len(schools(query)) == 1 else "clarify"
@@ -191,10 +199,13 @@ class SupervisorAgent:
                            "reject": "지원 범위를 확인하고 있습니다", "clarify": "추가로 필요한 정보를 확인하고 있습니다",
                            "profile": "학교 공식 자료와 확인일을 조회하고 있습니다",
                            "recall": "이 대화의 최근 질문을 확인하고 있습니다"}[worker])
-        return {"worker": worker, "route_step": step, "route_usage": usage, "profile": profile, "discovery": query}
+        return {"worker": worker, "route_step": step, "route_usage": usage, "profile": profile, "discovery": query,
+                "requirement": requirement}
 
     def _rag(self, state):
         question = state["question"]
+        if state.get("requirement") and not SUPPORTED.search(question):
+            question = state["requirement"][1] + " " + question
         profile = state.get("profile")
         if profile and profile.category in HYBRID and not SUPPORTED.search(question):
             question = NAMES[profile.schools[0]][state["language"] == "en"] + " " + question
@@ -208,6 +219,8 @@ class SupervisorAgent:
     def _web(self, state):
         if faculty.FACULTY.search(state["discovery"]):
             return {"result": self.web_agent.directory(state)}
+        if state.get("requirement"):
+            return {"result": checklist.run(self.knowledge, state)}
         return {"result": self.web_agent.run(state["question"], state["session_id"], state["history"], state.get("progress"))}
 
     def _recall(self, state):
@@ -237,7 +250,10 @@ class SupervisorAgent:
         if state["language"] == "unsupported":
             answer = "한국어 또는 영어로 질문해 주세요. / Please ask in Korean or English."
         elif state["worker"] == "clarify":
-            if faculty.FACULTY.search(state["discovery"]):
+            if state.get("requirement"):
+                answer = ("Which university and department are you applying to?" if english else
+                          "어느 대학과 학과에 지원하시나요? 제출 요건은 학교와 학과마다 다릅니다.")
+            elif faculty.FACULTY.search(state["discovery"]):
                 answer = ("Which university? For contact details specify one professor." if english else
                           "어느 학교인가요? 연락처는 교수 한 분의 성함도 알려주세요.")
             elif programs.is_program(state["discovery"]):
@@ -268,7 +284,7 @@ class SupervisorAgent:
         progress = progress or (lambda *_: None)
         language = question_language(question)
         cache_key = self.cache.key(question, history) if language != "unsupported" else None
-        if faculty.FACULTY.search(question) or programs.is_program(question):
+        if faculty.FACULTY.search(question) or programs.is_program(question) or requirements.resolve(question, history):
             cache_key = None
         revision = None
         if cache_key and hasattr(self.knowledge, "corpus_revision"):

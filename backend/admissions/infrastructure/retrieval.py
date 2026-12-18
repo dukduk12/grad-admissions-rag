@@ -40,7 +40,7 @@ def candidates(question, embedding, source=None, year=None, count=30):
         register_vector(conn)
         vector_rows = conn.execute("""SELECT c.id,d.source,d.title,d.url,c.text_content,
                     (1-(c.embedding <=> %s))::float AS score,d.published_at,d.academic_year,
-                    d.collected_at,d.source_type,d.parent_url,d.admission_round,c.page_number
+                    d.collected_at,d.source_type,d.parent_url,d.admission_round,c.page_number,c.chunk_index
                 FROM chunks c JOIN documents d ON d.id=c.document_id
                 WHERE c.embedding IS NOT NULL AND (%s::text IS NULL OR d.source=%s)
                     AND (%s::smallint IS NULL OR d.academic_year=%s)
@@ -51,7 +51,7 @@ def candidates(question, embedding, source=None, year=None, count=30):
                 SELECT c.id,d.source,d.title,d.url,c.text_content,
                     ts_rank_cd(to_tsvector('simple', c.text_content),q.terms)::float AS score,
                     d.published_at,d.academic_year,d.collected_at,d.source_type,
-                    d.parent_url,d.admission_round,c.page_number
+                    d.parent_url,d.admission_round,c.page_number,c.chunk_index
                 FROM chunks c JOIN documents d ON d.id=c.document_id CROSS JOIN q
                 WHERE c.embedding IS NOT NULL AND (%s::text IS NULL OR d.source=%s)
                     AND (%s::smallint IS NULL OR d.academic_year=%s)
@@ -61,6 +61,22 @@ def candidates(question, embedding, source=None, year=None, count=30):
         else:
             lexical_rows = []
     columns = ("id", "source", "title", "url", "snippet", "score", "published_at",
-               "academic_year", "collected_at", "source_type", "parent_url", "admission_round", "page_number")
+               "academic_year", "collected_at", "source_type", "parent_url", "admission_round", "page_number", "chunk_index")
     return fuse([dict(zip(columns, row)) for row in vector_rows],
                 [dict(zip(columns, row)) for row in lexical_rows], limit=count)
+
+
+def adjacent_chunks(hits):
+    """One round trip. A replaced anchor ID cannot be joined to a newer document revision."""
+    ids = [hit.chunk_id for hit in hits if hit.chunk_id is not None]
+    if not ids:
+        return {}
+    with database.connection() as conn:
+        rows = conn.execute("""SELECT a.id, b.chunk_index, b.page_number, b.text_content
+            FROM chunks a JOIN chunks b ON b.document_id=a.document_id
+             AND b.chunk_index IN (a.chunk_index-1, a.chunk_index+1)
+            WHERE a.id = ANY(%s)""", (ids,)).fetchall()
+    neighbors = {}
+    for anchor, index, page, body in rows:
+        neighbors.setdefault(anchor, {})[index] = (page, body)
+    return neighbors

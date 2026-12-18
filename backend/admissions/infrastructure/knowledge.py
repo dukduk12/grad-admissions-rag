@@ -14,12 +14,13 @@ from pgvector.psycopg import register_vector
 
 from ..domain.models import Evidence
 from ..domain.dates import requested_rounds, schedule_fields, schedule_value
-from . import database, profiles, directory
+from . import database, profiles, directory, requirements
 from ..domain.programs import GUIDES, parse_units
 from ..domain.profile import HYBRID, topics
 from .embedding import MODEL as EMBEDDING_MODEL, _vectors
 from .scraper import Collector
-from .retrieval import candidates
+from .retrieval import adjacent_chunks, candidates
+from ..domain.windows import expand_windows
 from . import telemetry
 
 
@@ -34,6 +35,7 @@ def source_for_school(query: str) -> str | None:
 
 
 class PgKnowledge:
+    checklist = staticmethod(requirements.checklist)
     lab_notices = staticmethod(directory.lab_notices)
     board_url = staticmethod(directory.BOARDS.__getitem__)
     directory_url = staticmethod(directory.URLS.__getitem__)
@@ -133,6 +135,7 @@ class PgKnowledge:
         vector = np.array(_vectors(self.ollama_url, [query])[0], dtype=np.float32)
         rows = candidates(query, vector, source, year=year, count=50)
         evidence = [Evidence(source=r["source"], title=r["title"], url=r["url"],
+                         chunk_id=r.get("id"), chunk_index=r.get("chunk_index"),
                          snippet=r["snippet"], score=round(r["rrf"], 6),
                          published_at=r["published_at"].isoformat() if r["published_at"] else None,
                          academic_year=r["academic_year"],
@@ -172,7 +175,8 @@ class PgKnowledge:
                 evidence.sort(key=lambda item: item.rerank_score + (item.ranking_bonus or 0), reverse=True)
             except (requests.RequestException, KeyError, ValueError):
                 pass
-        return evidence[:limit]
+        hits = evidence[:limit]
+        return expand_windows(hits, adjacent_chunks(hits))
 
     def live_search(self, query, limit=2, *, fallback=False):
         """Read recent notices from one approved official listing without changing the index."""

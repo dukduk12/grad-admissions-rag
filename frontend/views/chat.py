@@ -107,7 +107,8 @@ def render():
                     for i, source in enumerate(turn["sources"], 1):
                         link = source["url"] + (f"#page={source['page_number']}" if source.get("source_type") == "pdf" and source.get("page_number") else "")
                         method = source.get("retrieval_method")
-                        score_label = ("공식 교수진 · 연구실" if method in {"search_faculty", "search_labs"} else
+                        score_label = ("공식 신입학 제출서류 표 · 최대 1시간 캐시" if method == "official_checklist" else
+                                       "공식 교수진 · 연구실" if method in {"search_faculty", "search_labs"} else
                                        "학위별 모집표" if method == "degree_table" else
                                        "학교 공식 자료 · 검토일 " + source["collected_at"] if method == "university_profile" else
                                        "모집 일정 직접 확인" if method == "verified_date_lookup" else
@@ -117,6 +118,12 @@ def render():
                                        f"유사도 {source['score']:.3f}")
                         st.link_button(f"[{i}] {source['title']}", link)
                         st.caption(score_label)
+                        if source.get("context_indices"):
+                            indices = ", ".join(map(str, source["context_indices"]))
+                            st.caption(f"검색 중심 청크 {source['chunk_index']} · 사용 청크 {indices}")
+                            for page in source.get("context_pages", []):
+                                if page != source.get("page_number"):
+                                    st.link_button(f"인접 근거 p.{page}", source["url"].split("#")[0] + f"#page={page}")
                         if method in {"hybrid_cross_encoder", "hybrid_rrf"}:
                             st.caption(f"벡터 {source.get('vector_score') or 0:.3f} · 키워드 {source.get('lexical_score') or 0:.3f} · RRF {source.get('rrf_score') or 0:.4f}")
                             if source.get("ranking_bonus"):
