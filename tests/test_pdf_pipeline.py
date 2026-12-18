@@ -6,8 +6,9 @@ from backend.admissions.infrastructure.pdf_pipeline import extract_pages, read_m
 
 def test_curated_rounds_have_distinct_official_pdf_urls():
     rounds = read_manifest()
-    assert len(rounds) == 3
-    assert len({item["pdf_url"] for item in rounds.values()}) == 3
+    assert len(rounds) == 4
+    assert "snu-2026-spring" in rounds
+    assert len({item["pdf_url"] for item in rounds.values()}) == len(rounds)
     assert all(item["pdf_url"].startswith("https://") for item in rounds.values())
 
 

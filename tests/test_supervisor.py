@@ -236,6 +236,14 @@ def test_bare_english_snu_name_is_recognized_and_clarified_without_search():
     assert knowledge.calls == []
 
 
+def test_ambiguous_uldae_does_not_search_or_assume_snu():
+    agent, knowledge = make_agent()
+    result = agent.run("울대의 2026년도 전기 입학 접수일은?", "test")
+    assert result["worker"] == "clarify"
+    assert "어느 대학" in result["answer"]
+    assert knowledge.calls == []
+
+
 def test_student_card_application_period_is_in_scope():
     agent, knowledge = make_agent()
 

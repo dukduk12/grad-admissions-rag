@@ -1,4 +1,13 @@
 rounds:
+  snu-2026-spring:
+    source: snu
+    academic_year: 2026
+    semester: spring
+    admission_round: general
+    title: 2026학년도 서울대학교 대학원 신입생 전기모집 안내 (PDF)
+    parent_url: https://admission.snu.ac.kr/graduate/general/notice?md=v&bbsidx=156785
+    pdf_url: https://admission.snu.ac.kr/webdata/admission/files/2026_graduate_spring.pdf
+    published_at: 2025-08-25
   snu-2027-spring:
     source: snu
     academic_year: 2027

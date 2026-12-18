@@ -45,12 +45,39 @@ class PgKnowledge:
         return count, latest.isoformat() if latest else ""
 
     def search(self, query, limit=5):
-        vector = np.array(_vectors(self.ollama_url, [query])[0], dtype=np.float32)
         requested_round = "first" if re.search(r"1\s*차|first round", query, re.I) else "second" if re.search(r"2\s*차|second round", query, re.I) else None
         general_eligibility = bool(re.search(r"지원\s*자격|eligibility", query, re.I)) and not re.search(r"특별전형|SK온|삼성|LG전자|special track", query, re.I)
         source = source_for_school(query)
         year_match = re.search(r"20\d{2}", query)
         year = int(year_match.group()) if year_match else None
+        if (source and year and (source != "unist" or requested_round)
+                and re.search(r"(?:원서|지원서)\s*접수.*(?:일|기간|언제|시작|마감)|(?:전기|후기)\s*(?:입학\s*)?접수일|application (?:window|dates?|period|deadline)", query, re.I)):
+            semester = "spring" if "전기" in query or re.search(r"spring", query, re.I) else "fall" if "후기" in query or re.search(r"fall", query, re.I) else None
+            with database.connection() as conn:
+                rows = conn.execute("""SELECT d.source,d.title,d.url,c.text_content,d.published_at,
+                                            d.academic_year,d.collected_at,d.source_type,d.parent_url,
+                                            d.admission_round,c.page_number
+                                       FROM chunks c JOIN documents d ON d.id=c.document_id
+                                       WHERE d.source=%s AND d.academic_year=%s
+                                         AND (%s::text IS NULL OR d.semester=%s)
+                                         AND (c.text_content ILIKE '%%원서%%접수%%'
+                                              OR c.text_content ILIKE '%%지원서%%접수%%'
+                                              OR c.text_content ILIKE '%%application window%%')
+                                       ORDER BY CASE WHEN d.source_type='pdf' THEN 0 ELSE 1 END,
+                                                c.page_number NULLS LAST,c.chunk_index
+                                       LIMIT 200""", (source, year, semester, semester)).fetchall()
+            for row in rows:
+                (row_source,title,url,snippet,published,academic_year,collected,source_type,
+                 parent_url,admission_round,page_number) = row
+                if requested_round and admission_round not in (requested_round, None):
+                    continue
+                if application_range(snippet):
+                    return [Evidence(source=row_source,title=title,url=url,snippet=snippet,score=1.0,
+                                     published_at=published.isoformat() if published else None,
+                                     academic_year=academic_year,collected_at=collected.isoformat() if collected else None,
+                                     source_type=source_type,parent_url=parent_url,admission_round=admission_round,
+                                     page_number=page_number,retrieval_method="verified_date_lookup")]
+        vector = np.array(_vectors(self.ollama_url, [query])[0], dtype=np.float32)
         rows = candidates(query, vector, source, year=year, count=50)
         evidence = [Evidence(source=r["source"], title=r["title"], url=r["url"],
                          snippet=r["snippet"], score=round(r["rrf"], 6),

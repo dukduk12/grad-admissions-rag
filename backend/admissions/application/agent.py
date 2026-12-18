@@ -11,6 +11,7 @@ from ..domain.models import Evidence, KnowledgePort, ModelPort
 from ..domain.language import is_english, localize_weekdays
 from ..domain.question import admissions_question
 from ..domain.context import resolve_followup
+from ..domain.dates import application_range
 
 
 URL = re.compile(r"https://[^\s<>\]\)]+")
@@ -18,6 +19,29 @@ YEAR = re.compile(r"20\d{2}")
 SCHOOL = re.compile(r"서울대|서울대학교|고려대|고려대학교|UNIST|SNU|Seoul National|Korea University", re.I)
 REFRESH = re.compile(r"갱신|재수집|수집해|새로고침|다시\s*읽|다시\s*가져|refresh|re-crawl|update", re.I)
 OFFTOPIC = re.compile(r"\b(?:cafeteria|lunch|menu|weather|stock price|restaurants?|dining)\b|급식|식당|음식점|맛집|날씨", re.I)
+APPLICATION_DATE = re.compile(r"(?:원서|지원서)\s*접수.*(?:일|기간|언제|시작|마감)|(?:전기|후기)\s*(?:입학\s*)?접수일|application (?:window|dates?|period|deadline)", re.I)
+
+
+def direct_application_answer(question: str, evidence: list[Evidence], *, english: bool | None = None) -> str | None:
+    """Format an application window only when its dates occur in retrieved evidence."""
+    if not APPLICATION_DATE.search(question):
+        return None
+    english = is_english(question) if english is None else english
+    for number, item in enumerate(evidence, 1):
+        date_range = application_range(item.snippet)
+        if not date_range:
+            continue
+        start, end = date_range.split(" to ", 1)
+        if english:
+            return f"The application window is {start} through {end}. [{number}]"
+        def korean_date(value: str) -> str:
+            day, _, hour = value.partition(" ")
+            year, month, date = day.split("-")
+            return f"{year}년 {int(month)}월 {int(date)}일" + (f" {hour}" if hour else "")
+        return f"원서접수 기간은 {korean_date(start)}부터 {korean_date(end)}까지입니다. [{number}]"
+    if english:
+        return "I could not verify the application dates in the retrieved official excerpts. The cited notice does not state the window. [1]"
+    return "검색된 공식 근거에서 원서접수 시작일과 마감일을 확인하지 못했습니다. 인용된 공지에는 접수 기간이 명시되어 있지 않습니다. [1]"
 
 
 def asked_year(text: str):
@@ -153,6 +177,10 @@ class AdmissionsAgent:
                 year = asked_year(query)
                 if year:
                     candidates = [item for item in candidates if item.academic_year == int(year.group())]
+                if APPLICATION_DATE.search(query):
+                    dated = next((item for item in candidates if application_range(item.snippet)), None)
+                    if dated:
+                        candidates = [dated, *[item for item in candidates if item is not dated]]
                 evidence = candidates[:3]
                 if re.search(r"지원\s*자격|eligibility", query, re.I) and evidence and evidence[0].source_type == "pdf" and re.search(r"지원\s*자격", evidence[0].snippet):
                     evidence = evidence[:1]
@@ -197,6 +225,13 @@ class AdmissionsAgent:
             answer = ("요청하신 학년도에 대해 확인된 공식 근거가 없습니다. 학교와 전형을 구체적으로 알려주시거나 공식 입학 공지를 확인해 주세요."
                       if not english else "I could not verify this admission year from the indexed official notices. Please specify the university and program or check the official admissions page.")
             return {"answer": answer, "evidence": []}
+        direct = direct_application_answer(str(state.get("args", {}).get("query") or question), evidence, english=english)
+        if direct is not None:
+            steps = list(state.get("steps", []))
+            reason = "Return verified application dates from the cited excerpt, or state that they are missing"
+            steps.append({"tool": "date_grounding", "reason": reason, "duration_ms": 0, "result": {"verified": bool(any(application_range(item.snippet) for item in evidence))}})
+            self.knowledge.log_step(state["session_id"], "date_grounding", reason, 0, {"verified": bool(any(application_range(item.snippet) for item in evidence))})
+            return {"answer": direct, "steps": steps, "usage": state.get("usage", {})}
         started = time.monotonic()
         state.get("progress", lambda *_: None)("answer", "공식 근거를 바탕으로 로컬 Qwen이 답변을 생성하고 있습니다")
         try:

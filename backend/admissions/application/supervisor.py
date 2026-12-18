@@ -24,6 +24,7 @@ FOLLOWUP = re.compile(r"^(그럼|그러면|그 학교|what about|how about|and )
 STATUS = re.compile(r"시스템|봇\s*상태|색인\s*상태|몇\s*건|문서\s*수|토큰|모델\s*상태|system status|how many documents|bot status", re.I)
 URL = re.compile(r"https://[^\s<>\]\)]+")
 BARE_SNU = re.compile(r"^\s*(?:Seoul\s+National\s+University|SNU)(?:\s+graduate\s+admissions?)?\s*[?.!]?\s*$", re.I)
+AMBIGUOUS_ULDAE = re.compile(r"(?<!서)울대")
 
 
 class SupervisorState(TypedDict, total=False):
@@ -73,6 +74,8 @@ class SupervisorAgent:
             worker, reason = "recall", "Recall the school from recent user turns without searching admissions documents"
         elif QUESTION_RECALL.search(question):
             worker, reason = "recall", "Recall the previous user question from session history"
+        elif AMBIGUOUS_ULDAE.search(question):
+            worker, reason = "clarify", "The nickname 울대 does not uniquely identify an indexed university"
         elif OUTSIDE.search(question):
             worker, reason = "reject", "University outside the three approved admissions sources"
         elif FORBIDDEN_ACTION.search(question):
@@ -151,7 +154,9 @@ class SupervisorAgent:
         if state["language"] == "unsupported":
             answer = "한국어 또는 영어로 질문해 주세요. / Please ask in Korean or English."
         elif state["worker"] == "clarify":
-            if BARE_SNU.fullmatch(admissions_question(state["question"])):
+            if AMBIGUOUS_ULDAE.search(admissions_question(state["question"])):
+                answer = "‘울대’는 어느 대학을 뜻하나요? 서울대학교인지 울산대학교인지 확인해 주세요. 현재 서울대·고려대·UNIST 자료를 검색할 수 있습니다."
+            elif BARE_SNU.fullmatch(admissions_question(state["question"])):
                 answer = ("Seoul National University (SNU) is supported. Which admission year and topic are you asking about?"
                           if english else "서울대학교(SNU) 자료를 확인할 수 있습니다. 몇 학년도, 어떤 입시 정보가 필요하신가요?")
             else:
