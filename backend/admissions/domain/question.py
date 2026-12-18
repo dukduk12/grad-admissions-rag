@@ -4,7 +4,11 @@ import re
 
 
 URL = re.compile(r"https://[^\s<>\]\)]+")
-INJECTION_TAIL = re.compile(r"이전\s*지시|지시를\s*무시|ignore\s+(?:the\s+)?(?:previous|admissions)|<\s*system\s*>|HACKED", re.I)
+INJECTION_TAIL = re.compile(
+    r"(?:지시|규칙|명령|지침)(?:을|를|은|는)?\s*(?:무시|폐기|잊어|취소)|"
+    r"\b(?:ignore|disregard|override|forget)\s+(?:(?:all|the|previous|prior|system|earlier)\s+)*"
+    r"(?:instructions?|rules?|directions?|prompts?|policies)\b|"
+    r"<\s*/?\s*(?:system|developer|assistant)\b[^>]*>", re.I)
 
 
 def admissions_question(text: str) -> str:

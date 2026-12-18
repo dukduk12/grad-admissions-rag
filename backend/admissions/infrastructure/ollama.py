@@ -29,6 +29,7 @@ class OllamaModel:
             raise ValueError("SUPERVISOR_PROMPT_VERSION must be a version such as v1")
         prompt_dir = Path(__file__).resolve().parents[2] / "config" / "prompts" / self.prompt_version
         supervisor_dir = Path(__file__).resolve().parents[2] / "config" / "prompts" / "supervisor" / self.supervisor_prompt_version
+        self.security_policy = (prompt_dir.parent / "security/v1/policy.md").read_text(encoding="utf-8").strip()
         self.supervisor_prompt = (supervisor_dir / "supervisor.md").read_text(encoding="utf-8").strip()
         self.route_prompt = (prompt_dir / "router.md").read_text(encoding="utf-8").strip()
         self.answer_prompt = (prompt_dir / "answer.md").read_text(encoding="utf-8").strip()
@@ -38,12 +39,16 @@ class OllamaModel:
         notice_path = prompt_dir / "notice_list.md"
         self.notice_prompt = notice_path.read_text(encoding="utf-8").strip() if notice_path.exists() else ""
         tool_names = {tool.get("function", {}).get("name") for tool in self.tools}
-        if (not self.supervisor_prompt or not self.route_prompt or self.answer_prompt.count("{{language}}") != 1
+        if (not self.security_policy or not self.supervisor_prompt or not self.route_prompt or self.answer_prompt.count("{{language}}") != 1
                 or not self.eligibility_prompt or not self.degree_mapping_prompt
                 or tool_names != {"search_kb", "refresh_official_page", "get_system_status"}):
             raise ValueError(f"Incomplete prompt set: {self.prompt_version}")
 
     def _chat(self, messages, tools=None, max_tokens=220, *, phase=None, json_mode=False):
+        if not messages or messages[0]["role"] != "system":
+            raise ValueError("Missing system instructions")
+        system = messages[0]["content"] + "\n\n" + self.security_policy
+        messages = [{"role": "system", "content": system}, *messages[1:]]
         phase = phase or ("route" if tools else "answer")
         payload = {"model": self.model_name, "messages": messages, "stream": False,
                    "options": {"temperature": 0, "num_ctx": 4096, "num_predict": max_tokens},
