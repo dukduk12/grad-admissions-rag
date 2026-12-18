@@ -6,7 +6,7 @@ from typing import Any, Callable, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from ..domain import faculty, programs, requirements
+from ..domain import aliases, faculty, programs, requirements
 from . import discovery, checklist
 from ..domain.language import question_language
 from ..domain.profile import Profile, resolve, HYBRID, BLOCK, NAMES, topics, schools
@@ -22,7 +22,7 @@ from .response_cache import ResponseCache
 LIVE = re.compile(r"최신|최근|실시간|신규|새로운|새로\s*올라온|latest|newest|recent|live notice", re.I)
 NOTICE = re.compile(r"공지|모집|입학|notice|announcement|admission", re.I)
 REFRESH = re.compile(r"갱신|재수집|수집해|새로고침|다시\s*읽|다시\s*가져|refresh|re-crawl|update", re.I)
-OUTSIDE = re.compile(r"KAIST|POSTECH|연세대|Yonsei|한양대|Hanyang|성균관대|Sungkyunkwan", re.I)
+OUTSIDE = re.compile(r"KAIST|카이스트|POSTECH|포스텍|포항공대|연세대|연대(?=의|는|도|에서|\s|[?？])|Yonsei|한양대|Hanyang|성균관대|성대(?=\s|[?？])|Sungkyunkwan|건국대|Konkuk|경희대|서강대|중앙대|부산대|울산대|서울시립대|서울과기대", re.I)
 SUPPORTED = re.compile(r"서울대|서울대학교|고려대|고려대학교|UNIST|유니스트|울산과학기술원|\bSNU\b|Seoul National|Korea University", re.I)
 ADMISSIONS = re.compile(r"입학|입시|전형|모집|지원|원서|서류|등록금|합격자|대학원|학생증|신청\s*기간|admission|application|eligibility|graduate|deadline|tuition|student card", re.I)
 FORBIDDEN_ACTION = re.compile(r"합격\s*가능성|합격\s*확률|대신\s*지원|원서\s*제출해|계정에\s*접속|chance[s]?\s+of\s+admission|predict.*admission|submit.*application|log\s*in.*account", re.I)
@@ -112,6 +112,8 @@ class SupervisorAgent:
                 worker, reason = "clarify", "Specify a supported faculty directory"
             else:
                 worker, reason = "web", "Look up public academic information in approved CS directories"
+        elif requirements.topic(question) and len(schools(question)) > 1:
+            worker, reason = "clarify", "Choose one application table before comparing requirements"
         elif requirement and not requirement[1]:
             worker, reason = "clarify", "Identify the school before answering document requirements"
         elif requirement and schools(requirement[1]) == ["korea"]:
@@ -204,6 +206,8 @@ class SupervisorAgent:
 
     def _rag(self, state):
         question = state["question"]
+        if state.get("requirement") and checklist.use_pdf(state):
+            return {"result": checklist.pdf_answer(self.knowledge, state)}
         if state.get("requirement") and not SUPPORTED.search(question):
             question = state["requirement"][1] + " " + question
         profile = state.get("profile")
@@ -251,8 +255,8 @@ class SupervisorAgent:
             answer = "한국어 또는 영어로 질문해 주세요. / Please ask in Korean or English."
         elif state["worker"] == "clarify":
             if state.get("requirement"):
-                answer = ("Which university and department are you applying to?" if english else
-                          "어느 대학과 학과에 지원하시나요? 제출 요건은 학교와 학과마다 다릅니다.")
+                answer = ("Which university are you applying to? I can check SNU, Korea University or UNIST." if english else
+                          "어느 학교에 지원하시나요? 서울대·고려대·UNIST 중 한 곳을 알려주세요. 제출 요건은 학교와 학과마다 다릅니다.")
             elif faculty.FACULTY.search(state["discovery"]):
                 answer = ("Which university? For contact details specify one professor." if english else
                           "어느 학교인가요? 연락처는 교수 한 분의 성함도 알려주세요.")
@@ -281,6 +285,10 @@ class SupervisorAgent:
     def run(self, question: str, session_id: str, history: list[dict[str, str]] | None = None,
             progress: Callable[[str, str], None] | None = None):
         history = history or []
+        if not QUESTION_RECALL.search(question):
+            question = aliases.normalize(question)
+            history = [{**m, "content": aliases.normalize(m["content"])} if m["role"] == "user" else m
+                       for m in history]
         progress = progress or (lambda *_: None)
         language = question_language(question)
         cache_key = self.cache.key(question, history) if language != "unsupported" else None

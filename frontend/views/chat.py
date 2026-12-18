@@ -108,6 +108,7 @@ def render():
                         link = source["url"] + (f"#page={source['page_number']}" if source.get("source_type") == "pdf" and source.get("page_number") else "")
                         method = source.get("retrieval_method")
                         score_label = ("공식 신입학 제출서류 표 · 최대 1시간 캐시" if method == "official_checklist" else
+                                       "모집요강 제출서류 표 · 원본 해시 확인" if method == "pdf_checklist" else
                                        "공식 교수진 · 연구실" if method in {"search_faculty", "search_labs"} else
                                        "학위별 모집표" if method == "degree_table" else
                                        "학교 공식 자료 · 검토일 " + source["collected_at"] if method == "university_profile" else

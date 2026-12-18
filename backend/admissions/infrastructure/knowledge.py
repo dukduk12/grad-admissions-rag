@@ -13,6 +13,7 @@ import yaml
 from pgvector.psycopg import register_vector
 
 from ..domain.models import Evidence
+from ..domain.aliases import normalize
 from ..domain.dates import requested_rounds, schedule_fields, schedule_value
 from . import database, profiles, directory, requirements
 from ..domain.programs import GUIDES, parse_units
@@ -31,11 +32,37 @@ def source_for_school(query: str) -> str | None:
         (r"고려대|고려대학교|\bKorea\s+University\b", "korea"),
         (r"(?<![a-z])UNIST(?![a-z])|울산과학기술원|유니스트", "unist"),
     )
+    query = normalize(query)
     return next((source for pattern, source in aliases if re.search(pattern, query, re.I)), None)
 
 
 class PgKnowledge:
     checklist = staticmethod(requirements.checklist)
+
+    def checklist_pages(self, school, year, rounds):
+        """Only serve reviewed editions. Read complete pages so rows survive chunk boundaries."""
+        with database.connection() as conn:
+            docs = conn.execute("""SELECT title,url,admission_round,collected_at,file_sha256,text_content
+                FROM documents WHERE source_type='pdf' AND source=%s AND academic_year=%s
+                AND semester='spring' AND admission_round=ANY(%s) ORDER BY admission_round""",
+                (school, year, sorted(rounds))).fetchall()
+        items = []
+        for title, url, rnd, collected, digest, body in docs:
+            if not digest or digest != GUIDES.get((school, year, rnd)):
+                continue
+            for match in re.finditer(r"(?ms)^Page (\d+)\n(.*?)(?=^Page \d+\n|\Z)", body):
+                text = match[2].strip()
+                compact = re.sub(r"\s+", "", text)
+                if school == "snu":
+                    if not all(t in compact for t in ("공통서류", "입학지원서", "수학계획서", "성적증명서", "TEPS", "TOEFL")):
+                        continue
+                elif not (all(t in compact for t in ("제출서류항목", "입학원서", "학업계획서", "에너지화학공학과"))
+                          or all(t in compact for t in ("학위등록번호", "졸업증명서", "TOEIC", "제출면제요건"))):
+                    continue
+                items.append(Evidence(school, title, url, text, 1, academic_year=year,
+                                      collected_at=collected.isoformat(), admission_round=rnd,
+                                      page_number=int(match[1]), source_type="pdf", retrieval_method="pdf_checklist"))
+        return items
     lab_notices = staticmethod(directory.lab_notices)
     board_url = staticmethod(directory.BOARDS.__getitem__)
     directory_url = staticmethod(directory.URLS.__getitem__)

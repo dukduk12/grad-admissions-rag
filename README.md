@@ -38,7 +38,7 @@ flowchart LR
   SUP --> RAG[Hybrid search + RRF] --> DB
   RAG --> RR[BGE reranker] --> WIN[Same document ±1 chunk] --> Q[Ollama / Qwen2.5 3B]
   WEB --> CHECK[KU application checklist]
-  RAG --> DATES[Verified schedules] --> DB
+  RAG --> DATES[Verified schedules and PDF checklists] --> DB
   SUP --> WEB[승인된 공식 웹 조회] --> SRC
   WEB --> Q
   SUP --> CL[되묻기 / 범위 밖 거절]
@@ -60,6 +60,8 @@ flowchart LR
 
 Supervisor는 질문에서 학교·항목·캠퍼스·비교 여부를 구분합니다. 예를 들어 ‘서울대 인재상’ → ‘그럼 고려대는?’ → ‘두 학교 비교해줘’는 최근 사용자 발화로 대상을 복원합니다. 입시 일정은 기존 검색으로 보내고, 학교 간 거리나 합격 예측은 거절합니다.
 
+도구를 고르기 전에 설대·샤대·SNU, 고대·KU, 울과원·유니스트·UNIST 등 학교별 표현을 통일합니다. 이 서비스에서 KU는 고려대를 뜻합니다. ‘울대’는 학교를 되묻습니다. ‘자소서’와 ‘학계서’는 자기소개서와 학업계획서로 풀이합니다. 예시로 ‘울과원 2027 전기 1차 제출서류는?’ → ‘토익은 필수야?’ → ‘그럼 2차는?’을 같은 세션에서 물어볼 수 있습니다.
+
 ### 학교 정보와 근거 관리
 
 - [공식 자료 검토본](backend/config/profiles.yaml) 19건을 서비스 초기화 시 PostgreSQL `university_profiles`에 동기화합니다. 주소·교육목표·비전·인재상·연구 개요·입학 문의처는 학교별로 조회합니다. 대학 전체의 목표를 대학원 선발 기준으로 해석하지 않습니다.
@@ -75,7 +77,7 @@ Supervisor는 질문에서 학교·항목·캠퍼스·비교 여부를 구분합
 
 | 요청 | 실제 조회 범위 |
 | --- | --- |
-| 제출서류·어학성적 | 세 학교 모두 후속 질문에서 학교를 복원하고 등록금·영수증 공지를 제출서류 근거에서 제외합니다. 서울대·UNIST는 색인을 검색합니다. 고려대는 `check_application_requirements`가 [공식 표](https://graduate.korea.ac.kr/matriculate/koreans_n.html)의 2027 전기 내국인 신입학 항목을 확인해 최대 1시간 캐시합니다. 다른 전형에는 적용하지 않습니다. |
+| 제출서류·어학성적 | `check_application_requirements`는 서울대 2026·2027 전기와 UNIST 2027 전기 1·2차의 검토한 PDF 해시와 표 항목을 확인합니다. 고려대는 [공식 HTML 표](https://graduate.korea.ac.kr/matriculate/koreans_n.html)의 2027 전기 내국인 신입학 항목을 최대 1시간 캐시합니다. 확인한 표에 맞춘 문구로 답하고 적용 학년도와 출처를 명시합니다. |
 | 최신 입학 공지 | `search_official_web`이 해당 학교 입학 게시판 첫 페이지에서 관련 공지 최대 2건을 읽습니다. 색인은 그대로 유지합니다. |
 | 지정한 공식 공지 갱신 | `refresh_official_page`가 허용된 URL 한 건을 다시 수집하고 변경분을 색인합니다. |
 | 교수·연구실 | `search_faculty`와 `search_labs`가 [서울대](https://cse.snu.ac.kr/ko/people/faculty)·[고려대](https://cs.korea.ac.kr/cs/intro/fulltime_faculty.do)·[UNIST](https://cse.unist.ac.kr/cse/people/people.do)의 컴퓨터공학 계열 명단을 조회합니다. PostgreSQL 캐시는 24시간 재사용하며 ‘실시간’이나 ‘새로고침’을 붙이면 다시 읽습니다. |
@@ -123,7 +125,7 @@ docker compose --profile tools run --rm crawler search 'UNIST 2027 전기 1차 �
 
 | 검증 범위 | 결과 | 확인한 동작 |
 | --- | ---: | --- |
-| 자동 테스트 | 164/164 | 세 학교의 인접 청크 확장, PDF 쪽수, 제출서류 후속 질문, 안전 규칙과 모집표 판독 |
+| 자동 테스트 | 176/176 | 세 학교의 인접 청크 확장, PDF 쪽수, 제출서류 후속 질문, 안전 규칙과 모집표 판독 |
 | [학교 정보 API](evaluation/PROFILE_RESULTS.md) | 30/30 | 한영 답변, 학교 비교, 후속 질문 |
 | [교수·연구실·모집단위 API](evaluation/DISCOVERY_RESULTS.md) | 30/30 | 실시간 조회, 근거 인용, 자료 부족 시 재조회 및 답변 보류 |
 

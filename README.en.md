@@ -38,7 +38,7 @@ flowchart LR
   SUP --> RAG[Hybrid search + RRF] --> DB
   RAG --> RR[BGE reranker] --> WIN[Same document ±1 chunk] --> Q[Ollama / Qwen2.5 3B]
   WEB --> CHECK[KU application checklist]
-  RAG --> DATES[Verified schedules] --> DB
+  RAG --> DATES[Verified schedules and PDF checklists] --> DB
   SUP --> WEB[Approved official web] --> SRC
   WEB --> Q
   SUP --> CL[Clarify / reject out of scope]
@@ -60,6 +60,8 @@ For conversational context, Streamlit sends recent questions and answers to the 
 
 The supervisor resolves school, topic, campus and comparison intent from the question and recent user turns. It can carry a topic across “What about Korea University?” and “Compare both schools.” Admission schedules use the existing retrieval path. Distance queries and admission predictions are declined.
 
+The supervisor resolves school aliases before routing, including SNU, KU (Korea University in this service) and the full English name of UNIST. It asks for clarification on ambiguous names such as 울대. Try “What documents do I need for UNIST Spring 2027 first round?” → “Is TOEIC required?” → “What about the second round?” in one session.
+
 ### University profiles and evidence
 
 - At service initialization, 19 [reviewed bilingual records](backend/config/profiles.yaml) sync to PostgreSQL `university_profiles`. Addresses, education goals, vision, student qualities, research overviews and admissions contacts retain their sources. University goals cannot establish graduate selection criteria.
@@ -75,7 +77,7 @@ Try `When is the 2027 spring graduate application period for Seoul National Univ
 
 | Request | Retrieval scope |
 | --- | --- |
-| Application documents and English scores | Follow-ups inherit the school. Registration and payment notices are excluded as checklist evidence. SNU and UNIST use indexed sources. For Korea University, `check_application_requirements` verifies the [official table](https://graduate.korea.ac.kr/matriculate/koreans_n.html) for Spring 2027 domestic entry only and caches it for up to one hour. |
+| Application documents and English scores | `check_application_requirements` verifies PDF hashes and table fields for SNU (Spring 2026 and 2027) and UNIST (both Spring 2027 rounds). Korea University uses its [official HTML table](https://graduate.korea.ac.kr/matriculate/koreans_n.html) for Spring 2027 domestic entry with a one-hour cache. Responses use reviewed wording and identify the intake and sources. |
 | Latest admissions notices | `search_official_web` reads up to two relevant notices from the first page of the selected school's admissions board without changing the index. |
 | Refresh a specific notice | `refresh_official_page` fetches one approved URL and indexes changes. |
 | Faculty and labs | `search_faculty` and `search_labs` use the CS directories at [SNU](https://cse.snu.ac.kr/ko/people/faculty), [Korea University](https://cs.korea.ac.kr/cs/intro/fulltime_faculty.do) and [UNIST](https://cse.unist.ac.kr/cse/people/people.do). The PostgreSQL cache lasts 24 hours. Include “refresh” to bypass it. |
@@ -123,7 +125,7 @@ docker compose --profile tools run --rm crawler search 'UNIST 2027 전기 1차 �
 
 | Test suite | Passed | Coverage |
 | --- | ---: | --- |
-| Automated tests | 164/164 | Neighbor expansion across three schools, PDF page references, checklist follow-ups, guardrails and degree tables |
+| Automated tests | 176/176 | Neighbor expansion across three schools, PDF page references, checklist follow-ups, guardrails and degree tables |
 | [University profiles](evaluation/PROFILE_RESULTS.md) | 30/30 | Bilingual responses, school comparisons and follow-ups |
 | [Faculty, labs and programs](evaluation/DISCOVERY_RESULTS.md) | 30/30 | Live queries, citations, web fallback and abstention |
 

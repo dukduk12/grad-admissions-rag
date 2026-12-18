@@ -3,7 +3,61 @@ import re
 import time
 
 from ..domain.requirements import FORM, TRACK
+from ..domain.dates import requested_rounds
+from ..domain.profile import schools
+from ..domain.programs import GUIDES
 from .discovery import GUIDE, result, step
+
+
+def use_pdf(state):
+    kind, _ = state["requirement"]
+    return kind != "english" or not re.search(
+        r"년\s*이내|유효|점수|최저|몇\s*점|valid|minimum|how long|cutoff", state["question"], re.I)
+
+
+def pdf_answer(knowledge, state):
+    kind, context = state["requirement"]
+    school, = schools(context)
+    en = state["language"] == "en"
+    start = time.monotonic()
+    years = {int(y) for y in re.findall(r"20\d\d", context)}
+    year = max(years or {y for s, y, _ in GUIDES if s == school})
+    rounds = requested_rounds(context) or ({"general"} if school == "snu" else {"first", "second"})
+    invalid = len(years) > 1 or TRACK.search(context) or re.search("후기|fall|autumn", context, re.I)
+    items = [] if invalid else knowledge.checklist_pages(school, year, rounds)
+    steps = [step(knowledge, state, "check_application_requirements", start,
+                  "Read the reviewed application table and exceptions from indexed PDF pages",
+                  {"school": school, "year": year, "rounds": sorted(rounds),
+                   "pages": [i.page_number for i in items]})]
+    if invalid or any(len({i.page_number for i in items if i.admission_round == rnd}) !=
+                      (2 if school == "unist" else 1) for rnd in rounds):
+        return result([("I could not verify the document list for this intake. " if en else
+                        "해당 전형의 제출서류 표를 확인하지 못했습니다. ") + GUIDE[school]], [], steps)
+    label = "UNIST" if school == "unist" else ("SNU" if en else "서울대")
+    if school == "unist":
+        names = {"first": "1", "second": "2"}
+        label += (" rounds " if en else " ") + "·".join(names[r] for r in sorted(rounds)) + ("" if en else "차")
+    lines = [f"{label} · Spring {year}" if en else f"{label} · {year}학년도 전기"]
+    refs = " ".join(f"[{i}]" for i in range(1, len(items) + 1))
+    if kind == "documents":
+        if school == "unist":
+            lines.append(("Submit the application, document checklist (Form 1), undergraduate transcript and graduation certificate, and study plan with personal statement (Form 2). Doctoral applicants also need master’s records. Domestic graduates with a degree registration number on the transcript can omit the corresponding degree certificate. Expected graduates may use an expected graduation or enrollment certificate." if en else
+                          "공통 서류는 입학원서, 제출서류 목록(양식 1), 학사 성적증명서·졸업증명서, 학업계획서 및 자기소개서(양식 2)입니다. 박사 지원자는 석사 성적증명서·졸업증명서도 필요합니다. 국내 대학 졸업자는 성적증명서에 학위등록번호가 있으면 해당 졸업증명서를 생략할 수 있고, 졸업예정자는 졸업예정증명서나 재학증명서를 냅니다.") + " " + refs)
+        else:
+            lines.append(("Submit the online application, personal statement and study plan, and undergraduate transcript. Doctoral applicants also submit a master’s transcript. SNU graduates may be exempt from transcript submission. Check department-specific additions." if en else
+                          "인터넷 입학지원서, 자기소개서 및 수학계획서, 학사과정 전 학년 성적증명서가 공통 서류입니다. 박사 지원자는 석사과정 성적증명서도 냅니다. 본교 졸업생은 모집단위가 별도로 요구하지 않으면 성적증명서를 생략할 수 있습니다. 모집단위별 추가 서류도 확인하세요.") + " " + refs)
+    if kind != "form":
+        if school == "unist":
+            english = ("TOEIC is one accepted test. Domestic Energy and Chemical Engineering applicants need English scores unless exempt. Other domestic applicants must submit proof if they enter a score. Scholarship categories may require additional documents." if en else
+                       "토익은 인정 시험 중 하나입니다. 내국인은 에너지화학공학과 지원 시 면제 대상 외에는 공인영어성적표가 필수이고, 그 외 학과는 원서에 성적을 기재하면 제출해야 합니다. 장학생 유형별 추가 서류가 있을 수 있습니다.")
+        else:
+            english = ("SNU checks TEPS directly. Submit the TOEFL report by hand or mail. The common table does not list TOEIC." if en else
+                       "TEPS는 학교에서 직접 조회하며 TOEFL은 성적표를 직접 또는 우편으로 제출합니다. 공통서류 표에서 토익은 확인되지 않습니다.")
+        lines.append(english + " " + refs)
+    if kind == "form" or FORM.search(state["question"]):
+        lines.append(("I could not verify a separate English application requirement in this table." if en else
+                      "공통 표에서 별도 영문 입학원서가 필수인지는 확인되지 않습니다.") + " " + refs)
+    return result(lines, items, steps)
 
 
 def render(kind, context, question, en):
