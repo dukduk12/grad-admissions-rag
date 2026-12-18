@@ -127,12 +127,37 @@ def test_restaurant_requests_never_reach_rag_or_web(question):
     assert [step["tool"] for step in result["steps"]] == ["supervisor_route"]
 
 
-def test_distance_question_gets_specific_refusal():
+def test_distance_question_is_rejected_by_domain_intent_gate():
     agent, knowledge = make_agent()
     result = agent.run("서울대에서 고려대 거리는?", "test")
     assert result["worker"] == "reject"
-    assert "대학 간 거리" in result["answer"]
+    assert "No graduate-admissions request" in result["steps"][0]["reason"]
     assert knowledge.calls == []
+
+
+@pytest.mark.parametrize("question", [
+    "서울대와 고려대 중 어느 축구팀이 더 강해?",
+    "UNIST 캠퍼스 주차장은 몇 시까지 열어?",
+    "UNIST 최신 주차 공지는?",
+    "서울대 입학처에서 고려대까지 얼마나 걸려?",
+    "서울대 2027학년도 전기 원서접수 일정이랑 캠퍼스 주차 요금은?",
+    "그럼 UNIST 근처 카페는?",
+])
+def test_unrelated_requested_outcome_never_reaches_workers(question):
+    agent, knowledge = make_agent()
+    history = [{"role": "user", "content": "UNIST 2027학년도 원서접수 기간은?"}]
+    result = agent.run(question, "test", history)
+    assert result["worker"] == "reject"
+    assert not knowledge.calls
+
+
+def test_short_followup_after_unrelated_question_does_not_inherit_older_scope():
+    agent, knowledge = make_agent()
+    history = [{"role": "user", "content": "UNIST 2027학년도 원서접수 기간은?"},
+               {"role": "user", "content": "주차 요금은?"}]
+    result = agent.run("그럼 UNIST는?", "test", history)
+    assert result["worker"] == "clarify"
+    assert not knowledge.calls
 
 
 @pytest.mark.parametrize("question", [

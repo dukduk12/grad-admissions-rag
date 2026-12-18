@@ -44,6 +44,8 @@ HTML and PDF pipelines use **800-character chunks with 120-character overlap**. 
 
 For conversational context, Streamlit sends recent questions and answers to the API, and the backend keeps recent turns for the same session in process memory. Full chat history is not stored in PostgreSQL. `agent_events` retains operational tool names, outcomes, and durations while raw question fields are removed. “Which university did I ask about earlier?” scans recent **user questions** for the last named school. “What did I ask earlier?” returns the previous user question, including one the bot declined as out of scope.
 
+The supervisor does **not treat a university name as admissions intent**. It checks whether the current request asks for graduate admissions facts and rejects detected mixed unrelated requests before retrieval. Short follow-ups inherit context only when the preceding admissions topic is valid. This domain gate replaces a growing list of distance or parking exceptions. Its vocabulary and the small local model can still misclassify unfamiliar phrasing, so both in-scope and out-of-scope questions are covered by regression tests.
+
 Try `When is the 2027 spring graduate application period for Seoul National University?` A bare `Seoul National University graduate admissions?` is recognized as SNU and asks for the missing year and topic.
 
 ## Run locally

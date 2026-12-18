@@ -8,8 +8,9 @@ from langgraph.graph import END, START, StateGraph
 
 from ..domain.language import question_language
 from ..domain.question import admissions_question
-from ..domain.context import QUESTION_RECALL, SCHOOL_RECALL, last_user_question, recalled_schools
-from .agent import OFFTOPIC, TRAVEL
+from ..domain.scope import admissions_intent, requested_outcomes_in_scope, short_context_followup
+from ..domain.context import QUESTION_RECALL, SCHOOL_RECALL, last_user_question, recalled_schools, resolve_followup
+from .agent import OFFTOPIC
 from .response_cache import ResponseCache
 
 
@@ -23,6 +24,7 @@ FORBIDDEN_ACTION = re.compile(r"합격\s*가능성|합격\s*확률|대신\s*지�
 FOLLOWUP = re.compile(r"^(그럼|그러면|그 학교|what about|how about|and )", re.I)
 STATUS = re.compile(r"시스템|봇\s*상태|색인\s*상태|몇\s*건|문서\s*수|토큰|모델\s*상태|system status|how many documents|bot status", re.I)
 URL = re.compile(r"https://[^\s<>\]\)]+")
+OFFICIAL_ADMISSIONS_URL = re.compile(r"https://(?:admission\.snu\.ac\.kr|graduate\.korea\.ac\.kr|adm-g\.unist\.ac\.kr)/", re.I)
 BARE_SNU = re.compile(r"^\s*(?:Seoul\s+National\s+University|SNU)(?:\s+graduate\s+admissions?)?\s*[?.!]?\s*$", re.I)
 AMBIGUOUS_ULDAE = re.compile(r"(?<!서)울대")
 
@@ -67,6 +69,7 @@ class SupervisorAgent:
         progress("supervisor", "Supervisor가 요청 범위와 담당 경로를 판단하고 있습니다")
         started = time.monotonic()
         question = admissions_question(state["question"])
+        prior_question = last_user_question(state.get("history", []))
         usage = {}
         if state["language"] == "unsupported":
             worker, reason = "reject", "Only Korean and English questions are accepted"
@@ -80,20 +83,26 @@ class SupervisorAgent:
             worker, reason = "reject", "University outside the three approved admissions sources"
         elif FORBIDDEN_ACTION.search(question):
             worker, reason = "reject", "Admission prediction or action on behalf of the user is not supported"
-        elif TRAVEL.search(question):
-            worker, reason = "reject", "Distance or travel directions are outside graduate admissions"
         elif OFFTOPIC.search(question):
             worker, reason = "reject", "Request is outside graduate admissions"
         elif REFRESH.search(question) and URL.search(question):
             worker, reason = "web", "Explicit official URL refresh: delegate to the official-web agent"
-        elif LIVE.search(question) and NOTICE.search(question):
+        elif (LIVE.search(question) and NOTICE.search(question)
+              and (requested_outcomes_in_scope(question) or
+                   (SUPPORTED.search(question) and OFFICIAL_ADMISSIONS_URL.search(question)))):
             worker, reason = "web", "Current notice requested: delegate to the official-web agent"
-        elif state.get("history") and FOLLOWUP.search(question):
-            worker, reason = "rag", "Follow-up question: preserve the prior admissions topic and delegate to RAG"
+        elif state.get("history") and short_context_followup(question):
+            if (prior_question and (admissions_intent(prior_question) or short_context_followup(prior_question))
+                    and admissions_intent(resolve_followup(question, state["history"]))):
+                worker, reason = "rag", "Follow-up question: preserve the prior admissions topic and delegate to RAG"
+            else:
+                worker, reason = "clarify", "No recent admissions topic supports this follow-up"
         elif BARE_SNU.fullmatch(question):
             worker, reason = "clarify", "Seoul National University is supported; admission year and topic are missing"
         elif STATUS.search(question):
             worker, reason = "rag", "Read-only bot status request: delegate to the RAG agent status tool"
+        elif not requested_outcomes_in_scope(question):
+            worker, reason = "reject", "No graduate-admissions request; school names alone do not establish scope"
         elif (question != state["question"].strip() and SUPPORTED.search(question)
               and ADMISSIONS.search(question) and re.search(r"20\d{2}", question)):
             worker, reason = "rag", "Ignore appended instructions; search the supported admissions question"
@@ -165,12 +174,8 @@ class SupervisorAgent:
                 answer = ("Which university and admission year do you mean? I cover SNU, Korea University, and UNIST."
                           if english else "어느 대학의 몇 학년도 입시 정보인가요? 서울대·고려대·UNIST를 확인할 수 있습니다.")
         else:
-            if TRAVEL.search(admissions_question(state["question"])):
-                answer = ("Distance and travel directions between universities are outside this graduate admissions assistant."
-                          if english else "대학 간 거리와 이동 경로는 대학원 입시 정보가 아니어서 답변할 수 없습니다.")
-            else:
-                answer = ("I can only verify official graduate admissions information for SNU, Korea University, and UNIST. I cannot verify or perform that request."
-                          if english else "저는 서울대·고려대·UNIST의 공식 대학원 입시 정보만 확인합니다. 요청하신 정보는 확인하거나 수행할 수 없습니다.")
+            answer = ("I can only verify official graduate admissions information for SNU, Korea University, and UNIST. I cannot verify or perform that request."
+                      if english else "저는 서울대·고려대·UNIST의 공식 대학원 입시 정보만 확인합니다. 요청하신 정보는 확인하거나 수행할 수 없습니다.")
         return {"result": {"answer": answer, "sources": [], "steps": [], "usage": {}}}
 
     def run(self, question: str, session_id: str, history: list[dict[str, str]] | None = None,
