@@ -2,7 +2,7 @@
 
 서울대학교(Seoul National University, **SNU**)·고려대학교(Korea University)·UNIST의 **공식 공지와 모집요강**을 검색해 출처와 함께 답하는 로컬 LLM 서비스입니다. 질문은 한국어와 영어로 받습니다.
 
-[English](README.en.md) · [발표 자료](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42) · [전체 실험](evaluation/EXPERIMENTS.md) · [요건 점검](docs/requirements-audit.md)
+[English](README.en.md) · [발표 자료: Brief 5장 + 상세](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42) · [전체 실험](evaluation/EXPERIMENTS.md) · [설계·시연 근거](PRESENTATION_PLAN.md)
 
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white) ![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi&logoColor=white) ![LangGraph](https://img.shields.io/badge/LangGraph-Agent-243E46) ![Qwen](https://img.shields.io/badge/Qwen2.5-3B-6C4DFF) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL%20%2B%20pgvector-Index-4169E1?logo=postgresql&logoColor=white) ![Streamlit](https://img.shields.io/badge/Streamlit-UI-FF4B4B?logo=streamlit&logoColor=white) ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white) ![Grafana](https://img.shields.io/badge/Grafana-Monitoring-F46800?logo=grafana&logoColor=white)
 
@@ -32,14 +32,15 @@ flowchart LR
   SRC[공식 공지 · PDF] --> ETL[HTML/PDF 수집 · 청킹 · BGE-M3]
   ETL --> DB[(PostgreSQL + pgvector)]
   UI[Streamlit] --> API[FastAPI] --> SUP[LangGraph Supervisor]
-  SUP --> RAG[RAG 검색] --> DB
+  SUP --> RAG[Hybrid search + RRF] --> DB
+  RAG --> RR[BGE reranker] --> Q[Ollama / Qwen2.5 3B]
   SUP --> WEB[승인된 공식 웹 조회] --> SRC
-  RAG --> Q[Ollama / Qwen2.5 3B]
   WEB --> Q
+  SUP --> CL[되묻기 / 범위 밖 거절]
   API --> MET[Prometheus] --> G[Grafana]
 ```
 
-HTML/PDF는 별도로 처리하며 **800자 청크·120자 겹침**을 사용합니다. 본문 해시가 바뀐 문서만 다시 임베딩합니다. 영문 `Seoul National University`·`SNU`는 한국어 색인의 `서울대학교`·`서울대`와 같은 학교로 연결합니다. 답변 언어는 질문의 한국어·영어 비율로 정하고 제3언어는 거절합니다. Supervisor와 답변 프롬프트는 [`backend/config/prompts/`](backend/config/prompts/)에서 버전 관리합니다. 설계 이유와 한계는 [발표 기록](PRESENTATION_PLAN.md)에 정리했습니다.
+HTML/PDF는 별도로 처리하며 **800자 청크·120자 겹침**을 사용합니다. 공지의 항목 문맥을 보존하려고 정한 휴리스틱이며 청크 크기 비교 실험으로 최적화한 값은 아닙니다. 본문 해시가 바뀐 문서만 다시 임베딩합니다. 영문 `Seoul National University`·`SNU`는 한국어 색인의 `서울대학교`·`서울대`와 같은 학교로 연결합니다. 답변 언어는 질문의 한국어·영어 비율로 정하고 제3언어는 거절합니다. 최근 세션 4턴을 1시간 동안 메모리에 보관하며 재시작하면 초기화됩니다. Supervisor `v3`와 답변 `v4` 프롬프트는 [`backend/config/prompts/`](backend/config/prompts/)에서 버전 관리합니다. 설계 이유와 한계는 [발표 기록](PRESENTATION_PLAN.md)에 정리했습니다.
 
 영어 확인 질문: `When is the 2027 spring graduate application period for Seoul National University?` 학교명만 적은 `Seoul National University graduate admissions?`에는 학년도와 주제를 되묻습니다.
 
@@ -101,4 +102,4 @@ Grafana는 **LLM 중심 7개 패널**만 보여 줍니다: 채팅 결과, 전체
 | [`ops/`](ops/) | Prometheus·Grafana 설정 |
 | [`evaluation/`](evaluation/) · [`tests/`](tests/) | 회귀셋, RAGAS, 단위 테스트 |
 
-수집기는 허용 도메인·경로, `robots.txt`, 요청 간격, 재시도, 중복 해시를 검사합니다. 스캔 PDF OCR과 일반 웹 검색은 지원하지 않습니다. 월간 스케줄러는 Compose 서비스로 구현했지만 위 시연 실행에는 포함하지 않았습니다. [Airflow ETL 분리](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=82-2)는 **미구현 제안**입니다. 깨끗한 볼륨에서의 전체 설치와 Zoom 화면 공유는 별도 리허설이 필요합니다.
+수집기는 허용 도메인·경로, `robots.txt`, 요청 간격, 재시도, 중복 해시를 검사합니다. 스캔 PDF OCR과 일반 웹 검색은 지원하지 않습니다. 월간 스케줄러는 Compose 서비스로 구현했지만 위 시연 실행에는 포함하지 않았습니다. 필요하면 `docker compose up -d scheduler`로 시작할 수 있습니다. [Airflow ETL 분리](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=82-2)는 **미구현 제안**입니다. 깨끗한 볼륨에서의 전체 설치와 Zoom 화면 공유는 별도 리허설이 필요합니다.

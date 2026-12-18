@@ -2,7 +2,7 @@
 
 A local LLM service that answers graduate admissions questions with citations from official notices and guides for **Seoul National University (SNU / 서울대학교)**, **Korea University**, and **UNIST**. It accepts Korean and English questions.
 
-[한국어](README.md) · [Presentation](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42) · [Experiments](evaluation/EXPERIMENTS.md) · [Requirements audit](docs/requirements-audit.md)
+[한국어](README.md) · [Presentation: five-slide brief + detail](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42) · [Experiments](evaluation/EXPERIMENTS.md) · [Design and demo evidence](PRESENTATION_PLAN.md)
 
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white) ![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi&logoColor=white) ![LangGraph](https://img.shields.io/badge/LangGraph-Agent-243E46) ![Qwen](https://img.shields.io/badge/Qwen2.5-3B-6C4DFF) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL%20%2B%20pgvector-Index-4169E1?logo=postgresql&logoColor=white) ![Streamlit](https://img.shields.io/badge/Streamlit-UI-FF4B4B?logo=streamlit&logoColor=white) ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white) ![Grafana](https://img.shields.io/badge/Grafana-Monitoring-F46800?logo=grafana&logoColor=white)
 
@@ -32,14 +32,15 @@ flowchart LR
   SRC[Official notices · PDFs] --> ETL[HTML/PDF ingestion · chunks · BGE-M3]
   ETL --> DB[(PostgreSQL + pgvector)]
   UI[Streamlit] --> API[FastAPI] --> SUP[LangGraph supervisor]
-  SUP --> RAG[RAG retrieval] --> DB
+  SUP --> RAG[Hybrid search + RRF] --> DB
+  RAG --> RR[BGE reranker] --> Q[Ollama / Qwen2.5 3B]
   SUP --> WEB[Approved official web] --> SRC
-  RAG --> Q[Ollama / Qwen2.5 3B]
   WEB --> Q
+  SUP --> CL[Clarify / reject out of scope]
   API --> MET[Prometheus] --> G[Grafana]
 ```
 
-HTML and PDF pipelines use **800-character chunks with 120-character overlap**. Content hashes trigger selective re-embedding. English `Seoul National University` and `SNU` map to Korean `서울대학교` and `서울대` in retrieval. The question's Korean/English letter balance selects the answer language; detectable third-language questions are declined. Supervisor and answer prompts are versioned under [`backend/config/prompts/`](backend/config/prompts/). Design rationale and limits are in the [presentation record](PRESENTATION_PLAN.md).
+HTML and PDF pipelines use **800-character chunks with 120-character overlap**. This is a heuristic for preserving notice sections, not a measured optimum from a chunk-size comparison. Content hashes trigger selective re-embedding. English `Seoul National University` and `SNU` map to Korean `서울대학교` and `서울대` in retrieval. The question's Korean/English letter balance selects the answer language; detectable third-language questions are declined. The latest four conversation turns remain in memory for one hour and are lost on restart. Supervisor `v3` and answer `v4` prompts are versioned under [`backend/config/prompts/`](backend/config/prompts/). Design rationale and limits are in the [presentation record](PRESENTATION_PLAN.md).
 
 Try `When is the 2027 spring graduate application period for Seoul National University?` A bare `Seoul National University graduate admissions?` is recognized as SNU and asks for the missing year and topic.
 
@@ -101,4 +102,4 @@ Captured on 2026-12-18 after asking when SNU's 2027 spring graduate application 
 | [`ops/`](ops/) | Prometheus and Grafana configuration |
 | [`evaluation/`](evaluation/) · [`tests/`](tests/) | Regression cases, RAGAS, unit tests |
 
-The collector enforces domain/path allowlists, `robots.txt`, request delays, retries, and content-hash deduplication. Scanned-PDF OCR and arbitrary web search are unsupported. A monthly scheduler exists as a Compose service but was not started for this demo. The [Airflow ETL split](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=82-2) is an **unimplemented proposal**. A clean-volume installation and Zoom screen-share rehearsal remain to be checked.
+The collector enforces domain/path allowlists, `robots.txt`, request delays, retries, and content-hash deduplication. Scanned-PDF OCR and arbitrary web search are unsupported. A monthly scheduler exists as a Compose service but was not started for this demo; start it with `docker compose up -d scheduler` when needed. The [Airflow ETL split](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=82-2) is an **unimplemented proposal**. A clean-volume installation and Zoom screen-share rehearsal remain to be checked.
