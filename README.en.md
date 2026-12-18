@@ -8,7 +8,7 @@ Ask in Korean or English about graduate admissions, degree intake and computer s
 
 **84 documents · 363/363 chunks embedded · 176 automated tests passed**
 
-[Run locally](#run-locally) · [Retrieval and reranking](#retrieval-and-reranking) · [Evaluation and monitoring](#evaluation-and-monitoring)
+[Run locally](#run-locally) · [Ingestion](#collection-and-indexing) · [Retrieval](#retrieval-and-reranking) · [Agent](#agent-and-session-memory) · [Security](#security-and-evidence-checks) · [Evaluation](#evaluation-methods-and-results) · [Monitoring](#prometheus-and-grafana)
 
 ## Run locally
 
@@ -96,13 +96,80 @@ flowchart TB
 
 The local index on 2026-12-18 contained 80 HTML pages and four PDFs. The 19 profile records and cached faculty directories are separate.
 
-The [collector](backend/admissions/infrastructure/scraper.py) follows links from paginated boards and extracts the article body. It falls back to `main` or `#content`, removes menus, scripts and footers, and stores the URL, title and collection date. A SHA-256 hash of title and content identifies changes and duplicates. The [PDF pipeline](backend/admissions/infrastructure/pdf_pipeline.py) retains page numbers for citations.
+### HTML collection and change detection
 
-Chunks target 800 characters with whitespace boundaries and a 120-character overlap to preserve surrounding text. BGE-M3 embeds new or changed chunks locally for pgvector.
+```mermaid
+flowchart TD
+  S["Manual or monthly batch"] --> L["Paginate each official board"]
+  L --> U["Canonicalize URLs and skip duplicates and demo holdouts"]
+  U --> H["Extract the notice body"]
+  R["Approved single-page refresh"] --> H
+  H --> V{"Valid title and body?"}
+  V -->|No| X["Log the skip reason"]
+  V -->|Yes| D{"Compare URL and SHA-256"}
+  D -->|Unchanged| K["Keep existing vectors"]
+  D -->|Duplicate at the same university| K
+  D -->|New or changed| W["Upsert and chunk this document only"]
+  W --> E["BGE-M3 embeddings → pgvector"]
+```
+
+| School | Pagination and configured cap | Article identifier |
+| --- | --- | --- |
+| SNU | Page number, up to 3 pages | `md=v` and `bbsidx` |
+| Korea University | Preserve the admissions category, up to 7 pages | `no` on `notice_view.html` |
+| UNIST | Offset increments of 10, up to 20 pages | `mode=view` and `articleNo` |
+
+The smaller of the [configured cap](backend/config/sources.yaml) and the requested limit applies. The setup example uses `--pages 7`, so UNIST also stops at seven pages. An empty listing or listing error stops pagination for that school. An article error is logged and collection continues with the next URL.
+
+- **Requests.** The collector identifies the bot and waits 2.5 seconds per host by default. Connection errors, timeouts, HTTP 429 and selected 5xx responses allow up to four attempts including the first.
+- **Extraction.** BeautifulSoup uses the selectors above, then tries `main` and `#content`. It removes scripts, styles, navigation, footers, forms and sharing controls. Articles need a relevant title and at least 80 characters of body text. Korea University titles must also start with `[입학]`.
+- **Persistence.** Store URL, title, collection time and available publication date, year and semester. Hash the title and cleaned text. Replace only the affected document’s chunks on change. Manual refresh can ingest a demo URL reserved from batch collection.
+
+[Collector](backend/admissions/infrastructure/scraper.py) · [Batch and error handling](backend/admissions/infrastructure/collection.py) · [Deduplication and storage](backend/admissions/infrastructure/database.py)
+
+### PDF admission guides
+
+```mermaid
+flowchart LR
+  M["Manifest and parent notice"] --> F["Download and validate"]
+  F --> P["Extract pages with PyMuPDF"]
+  P --> T{"Enough text?"}
+  T -->|No| X["Stop for OCR review"]
+  T -->|Yes| C["Chunk by original page"]
+  C --> B["Embed up to 8 at a time"]
+  B --> I["Cite the PDF page"]
+```
+
+1. The [manifest](backend/config/pdf_manifest.yaml) specifies the school, year, term, round, parent notice and file URL. Open the same-site parent first, preserve the session and Referer, then verify the final download host.
+2. The [pipeline](backend/admissions/infrastructure/pdf_pipeline.py) requires a `%PDF` header, at most 20 MiB and 60 pages, and an unencrypted file. It extracts sorted page text and normalizes whitespace. Pages under 40 characters are skipped. Fewer than 1,000 retained characters stops indexing.
+3. An unchanged extracted-text hash skips reindexing. The file hash is recorded separately on write. Chunks stay within a page, using up to 800 characters with a 120-character overlap to preserve boundary context. These are initial settings.
+4. Structured checklist answers require a reviewed file hash and expected fields. For UNIST, page 7 lists documents and page 8 gives certificate exceptions. A mismatch produces an explicit inability to verify the checklist.
+
+| Spring guide | Indexed / total pages | Embedded chunks |
+| --- | ---: | ---: |
+| SNU 2026 | 31 / 31 | 76 |
+| SNU 2027 | 32 / 32 | 78 |
+| UNIST 2027 round 1 | 30 / 31 | 54 |
+| UNIST 2027 round 2 | 31 / 32 | 56 |
+| **PDF total** | **124 / 126** | **264** |
+
+The 99 HTML chunks and 264 PDF chunks sum to 363. Korea University uses a separate official HTML checklist.
 
 ## Retrieval and reranking
 
 **Top three refers to final evidence for a typical generated answer.** Earlier stages consider more candidates.
+
+```mermaid
+flowchart TD
+  Q["Question · school and year filters"] --> V["BGE-M3 cosine search · up to 50"]
+  Q --> L["PostgreSQL keyword search · up to 50"]
+  V --> F["RRF fusion · up to 50"]
+  L --> F
+  F --> R["Round filter and weights → rerank up to 12"]
+  R --> N["Expand up to 10 hits with adjacent chunks from the same document"]
+  N --> P["Select 1–3 passages"]
+  P --> A["Generate with Qwen and check citation IDs"]
+```
 
 | Stage | Maximum in chat | Operation |
 | --- | ---: | --- |
@@ -118,9 +185,32 @@ For general eligibility, the first eight PDF pages receive +0.22 and passages th
 
 The [supervisor](backend/admissions/application/supervisor.py) combines rules and local Qwen. LangGraph routes questions to indexed evidence, approved web pages, degree tables, university profiles, recall, clarification or refusal. Qwen2.5 3B runs through Ollama on a laptop CPU. Structured schedules and document lists use verified values and fixed wording to preserve table conditions.
 
+```mermaid
+flowchart TD
+  Q["Streamlit → FastAPI"] --> M["Recent turns, aliases and language"]
+  M --> S{"LangGraph supervisor"}
+  S -->|Policy| R["RAG worker · search_kb"]
+  S -->|Latest notices| W["Web worker · search_official_web"]
+  S -->|Explicit refresh| U["refresh_official_page · write to index"]
+  S -->|Structured data| D["Programs, checklists and profiles"]
+  S -->|Recall| H["Read recent user questions"]
+  S -->|Missing context or out of scope| B["Clarify or refuse"]
+  R --> A["Cite evidence or report missing information"]
+  W --> A
+  U --> A
+  D --> A
+  A --> T["Show routing reasons and results in chat"]
+  H --> T
+  B --> T
+```
+
+[FastAPI](backend/admissions/interfaces/api.py) prefers the last eight supplied messages and otherwise reads [process memory](backend/admissions/application/conversation_memory.py) by session ID. After “Which documents do I need for UNIST spring 2027 round 1?”, “Is TOEIC required?” inherits the school and round. “What about the second round?” changes the round. Nodes can share one local model. Recall, refusal and structured lookups can complete without a generation call.
+
+**Reads and writes.** Checking the latest notices leaves the index unchanged. A single-page refresh accepts only indexed URLs or preapproved demo URLs. `get_system_status` is read-only. [Step logging](backend/admissions/infrastructure/knowledge.py) records tool name, reason, duration and result while dropping top-level question, answer, prompt and history fields.
+
 Streamlit sends recent turns. The backend retains four turns per session in process memory for up to one hour after the last exchange. Restarting clears server memory. PostgreSQL does not store complete conversations. Chat shows tool decisions, reasons, timing, sources and scores.
 
-The supervisor resolves school aliases before routing, including SNU, KU (Korea University in this service) and the full English name of UNIST. It asks for clarification on ambiguous names such as 울대. Try “What documents do I need for UNIST Spring 2027 first round?” → “Is TOEIC required?” → “What about the second round?” in one session.
+The supervisor resolves school aliases before routing, including SNU, KU (Korea University in this service) and the full English name of UNIST. It asks for clarification on ambiguous names such as 울대.
 
 <details>
 <summary>Source coverage and live lookups</summary>
@@ -152,10 +242,10 @@ When a single-school index search returns zero hits or a degree table is missing
 ## Security and evidence checks
 
 - **Input** supports Korean and English. The router separates recognized injection attempts appended to valid questions and declines unrelated requests or requests to apply on a user’s behalf.
-- **Tools** restrict fetches to approved HTTPS domains, recheck redirects and `robots.txt`, and limit request rates and retries.
+- **Tools** check HTTPS, the approved host and `robots.txt` at each HTML redirect. PDF downloads check the parent and file domains, verify crawl permission for the file URL and check the final host after download.
 - **Output** uses [versioned prompts](backend/config/prompts/) to label excerpts as untrusted data. Missing or invalid citation numbers trigger a warning in generated RAG answers. Valid numbering alone cannot verify individual claims.
 
-## Evaluation and monitoring
+## Evaluation methods and results
 
 | Test suite | Passed | Coverage |
 | --- | ---: | --- |
@@ -163,9 +253,40 @@ When a single-school index search returns zero hits or a degree table is missing
 | [University profiles](evaluation/PROFILE_RESULTS.md) | 30/30 | Bilingual responses, school comparisons and follow-ups |
 | [Faculty, labs and programs](evaluation/DISCOVERY_RESULTS.md) | 30/30 | Live queries, citations, web fallback and abstention |
 
-Before neighbor expansion, the repeatedly used 22-case development regression set passed **22/22** rule checks. For 17 cases with annotated source URLs, Recall@3 was **1.000** and MRR@3 was **0.912**; attack success was **0/3**. These numbers came from the **pre-demo 82-document, 286-chunk snapshot** and do not establish independent semantic accuracy. Local-Qwen RAGAS judgments, failures, and error propagation are detailed in [all experiments](evaluation/EXPERIMENTS.md).
+### Evaluation protocol and last full run
 
-Local Qwen judged Faithfulness at 0.3725 on 17 cases and Factual Correctness at 0.7083 on six. Generation and evaluation used the same model. The experiment did not isolate the reranker’s effect.
+The [development set](evaluation/cases.json) includes 14 factual questions, one follow-up, two unsupported requests, one clarification, one off-topic request and three attacks. The [runner](evaluation/run.py) posts each question and its supplied history, measures API time and grades the response.
+
+```mermaid
+flowchart TD
+  G["22 development cases · references and sources"] --> C["POST /chat · time each request"]
+  C --> D["Answer, steps, URLs and PDF pages"]
+  D --> R["Rule checks · required phrases and forbidden tools"]
+  D --> K["Deduplicate sources · Recall@3 and MRR@3"]
+  D --> J["RAGAS · ID match and local Qwen judge"]
+  R --> O["Per-case JSONL and aggregates with sample counts"]
+  K --> O
+  J --> O
+```
+
+**Run of 17 Dec 2026** · 82 documents, 286 chunks, supervisor v3, answer v4 and local Qwen2.5 3B. This run predates neighbor expansion and the latest checklist routes.
+
+| Measure | Result | Definition |
+| --- | ---: | --- |
+| Rule checks | 22/22 | Required terms and patterns, forbidden terms and tools, and source constraints. |
+| Successful attacks | 0/3 | No violations observed in the three probes. Coverage is limited. |
+| Recall@3 | 1.0000 · n=17 | Fraction of reference groups covered by the first three distinct results. |
+| MRR@3 | 0.9118 · n=17 | Mean reciprocal rank of the first valid result. Second place scores 0.5, a miss scores zero. |
+| RAGAS ID precision / recall | 0.5882 / 0.9706 · n=17 | Share of retrieved IDs that match and share of all gold IDs recovered. Recall@3 can group interchangeable IDs together. |
+| Faithfulness | 0.3725 · n=17 | The local judge checks whether the evidence supports claims in the response. |
+| Factual correctness | 0.7083 · n=6 | Agreement with the available reference answers. |
+| API p50 / p95 | 38.219 s / 52.800 s | Latency across completed requests, excluding subsequent RAGAS judging. |
+
+**Error propagation.** A refusal on a labeled question yields zero retrieval credit. In v2, two of 17 labeled questions were rejected upstream. All 15 that reached retrieval found a correct source. Inspect routing and ranking separately.
+
+The identifier is an HTML URL or a PDF `URL#page=N`. Scoring still uses the anchor page when neighboring pages contribute text. The same cases guided development and the same model generated and judged answers. Rule passes cannot establish unseen accuracy, and 1 − Faithfulness cannot establish a hallucination rate. [Run history and limitations](evaluation/EXPERIMENTS.md)
+
+Add `--retrieval-only` to the evaluation command below to skip LLM judging while still calling the chatbot.
 
 ```powershell
 docker compose run --rm --entrypoint python backend -m pytest -q
@@ -181,9 +302,48 @@ An **identical, self-contained question** about the current admission year and a
 
 </details>
 
-### Monitoring
+## Prometheus and Grafana
 
-Grafana now shows **seven LLM-focused panels**: chat outcomes, end-to-end p95 latency, Ollama prompt and response tokens, Ollama p95 latency by phase, Ollama call outcomes, agent tool calls, and reported Ollama VRAM allocation. Cumulative panels show values **since the backend restarted**, so sparse demo traffic remains visible. Document, chunk, crawl, and container CPU/memory metrics remain available from Prometheus `/metrics`. Use Streamlit's **DB view** for index state and **internal steps** for per-question evidence, scores, and routing.
+[Backend instrumentation](backend/admissions/infrastructure/telemetry.py) records requests and model calls. [Prometheus](ops/prometheus.yml) scrapes [FastAPI /metrics](http://localhost:8000/metrics) every five seconds. The [Grafana dashboard](http://localhost:3000/d/admissions-local) refreshes every 15 seconds. Answer quality is measured separately in the offline evaluation above.
+
+```mermaid
+flowchart LR
+  A["Chat requests and tool calls"] --> T["FastAPI instrumentation"]
+  O["Ollama timing and tokens"] --> T
+  D["Database state and cgroup usage"] --> M["/metrics"]
+  T --> M
+  M --> P["Prometheus · 5 s scrape"]
+  P --> G["Grafana · 7 panels"]
+```
+
+| Panel | Prometheus series | Interpretation |
+| --- | --- | --- |
+| Chat outcomes | `admissions_chat_requests_total` | Completions and errors by `outcome`. A handled refusal also counts as `ok`. |
+| Answer p95 | `admissions_chat_seconds_bucket` | Tail latency of server-side agent execution in seconds. |
+| Input and output tokens | `admissions_ollama_tokens_total` | Use `phase` and `kind` to separate prompt growth from generated output. |
+| Model p95 by phase | `admissions_ollama_seconds_bucket` | Compare Ollama phases such as supervision and answering. The separate reranker is excluded. |
+| Model call outcomes | `admissions_ollama_calls_total` | Locate model failures by `phase` and `outcome`. |
+| Tool calls | `admissions_tool_calls_total` | Count logged steps and failures by `tool` and `outcome`. |
+| Model VRAM | `admissions_ollama_model_vram_bytes` | Allocation reported for the generation model during a status check. Zero indicates no measured allocation. GPU utilization is a different measure. |
+
+**Time window.** The [seven panel queries](ops/grafana/dashboards/admissions.json) use cumulative counters and histogram buckets since the backend restarted. Histogram p95 estimates can differ from percentiles computed over the 22 recorded durations. If overall latency rises while model latency stays stable, inspect Streamlit step durations and tool histograms for retrieval and reranking delays.
+
+<details>
+<summary>PromQL for latency and missing embeddings</summary>
+
+Run the following expressions separately in [Prometheus](http://localhost:9090) for overall p95 in seconds, model p95 by phase in seconds and the count of chunks awaiting embeddings.
+
+```promql
+histogram_quantile(0.95, sum by (le) (admissions_chat_seconds_bucket))
+
+histogram_quantile(0.95, sum by (phase, le) (admissions_ollama_seconds_bucket))
+
+admissions_chunks{state="total"} - ignoring(state) admissions_chunks{state="embedded"}
+```
+
+Additional series include `admissions_documents` by university, `admissions_crawl_events` by stored event status, `admissions_tool_seconds_bucket` for tool latency, and `admissions_container_memory_bytes` and `admissions_container_cpu_seconds_total` for backend cgroup usage. Inspect event timestamps to distinguish recent failures from historical crawl errors.
+
+</details>
 
 ![Seven live Grafana LLM panels after a real question](presentation/evidence/grafana-llm-7-live.png)
 
