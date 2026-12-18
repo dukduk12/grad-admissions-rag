@@ -6,6 +6,7 @@ from typing import Any, Callable, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from . import discovery
 from ..domain.models import Evidence, KnowledgePort, ModelPort
 from ..domain.language import is_english, localize_weekdays
 
@@ -48,6 +49,12 @@ class OfficialWebAgent:
         graph.add_edge("refresh", "respond")
         graph.add_edge("respond", END)
         self.graph = graph.compile()
+
+    def directory(self, state):
+        return discovery.directory_answer(self.knowledge, state, self.model)
+
+    def fallback(self, state, original, query):
+        return discovery.fallback(self.knowledge, state, original, query)
 
     def _decide(self, state):
         mode = "refresh" if REFRESH.search(state["question"]) and URL.search(state["question"]) else "discover"

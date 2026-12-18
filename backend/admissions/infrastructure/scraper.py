@@ -31,7 +31,15 @@ class Collector:
         self.robot = RobotFileParser()
         base = urlparse(config["list_url"])
         robots_url = f"{base.scheme}://{base.netloc}/robots.txt"
-        response = self.session.get(robots_url, timeout=20, allow_redirects=False)
+        for attempt in range(3):
+            try:
+                response = self.session.get(robots_url, timeout=10, allow_redirects=False)
+                if response.status_code not in (429, 500, 502, 503, 504) or attempt == 2:
+                    break
+            except (requests.ConnectionError, requests.Timeout):
+                if attempt == 2:
+                    raise
+            time.sleep(self.delay * (attempt + 1))
         response.raise_for_status()
         if 300 <= response.status_code < 400:
             raise ValueError("robots.txt redirect requires manual review")

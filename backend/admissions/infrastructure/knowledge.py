@@ -14,7 +14,9 @@ from pgvector.psycopg import register_vector
 
 from ..domain.models import Evidence
 from ..domain.dates import requested_rounds, schedule_fields, schedule_value
-from . import database, profiles
+from . import database, profiles, directory
+from ..domain.programs import GUIDES, parse_units
+from ..domain.profile import HYBRID, topics
 from .embedding import MODEL as EMBEDDING_MODEL, _vectors
 from .scraper import Collector
 from .retrieval import candidates
@@ -32,6 +34,36 @@ def source_for_school(query: str) -> str | None:
 
 
 class PgKnowledge:
+    lab_notices = staticmethod(directory.lab_notices)
+    board_url = staticmethod(directory.BOARDS.__getitem__)
+    directory_url = staticmethod(directory.URLS.__getitem__)
+    lab_url = directory.LABS
+    directory = staticmethod(directory.directory)
+
+    def program_rows(self, school, year, term, number, degree):
+        with database.connection() as conn:
+            docs = conn.execute("""SELECT title,url,admission_round,collected_at,file_sha256,text_content
+                FROM documents WHERE source_type='pdf' AND source=%s AND academic_year=%s AND semester=%s
+                AND (%s::text IS NULL OR admission_round=%s) ORDER BY admission_round""",
+                (school, year, term, number, number)).fetchall()
+        rows = []
+        for title, url, rnd, collected, digest, body in docs:
+            expected = GUIDES.get((school, year, rnd))
+            if not expected or digest != expected:
+                continue
+            for match in re.finditer(r"(?ms)^Page (\d+)\n(.*?)(?=^Page \d+\n|\Z)", body):
+                page = int(match[1])
+                verified = [(name, counts[degree], raw) for name, counts, raw in parse_units(school, page, match[2])
+                            if counts[degree] > 0]
+                if verified:
+                    item = Evidence(source=school, title=title, url=url, admission_round=rnd,
+                                    academic_year=year, page_number=page, source_type="pdf",
+                                    collected_at=collected.isoformat(), score=1, retrieval_method="degree_table",
+                                    snippet="\n".join(raw for _, _, raw in verified))
+                    rows.append((item, [f"{name} ({count})" if school == "snu" else name
+                                        for name, count, _ in verified]))
+        return rows
+
     university_profiles = staticmethod(profiles.lookup)
 
     def __init__(self):
@@ -53,6 +85,17 @@ class PgKnowledge:
         source = source_for_school(query)
         year_match = re.search(r"20\d{2}", query)
         year = int(year_match.group()) if year_match else None
+        # The answer worker requires a literal topic match. Avoid embedding and
+        # reranking if no chunk could possibly survive that same filter.
+        for key in topics(query):
+            if source and key in HYBRID:
+                with database.connection() as conn:
+                    exists = conn.execute("""SELECT EXISTS (
+                        SELECT 1 FROM chunks c JOIN documents d ON d.id=c.document_id
+                        WHERE d.source=%s AND (%s::int IS NULL OR d.academic_year=%s)
+                          AND c.text_content ~* %s)""", (source, year, year, HYBRID[key])).fetchone()[0]
+                if not exists:
+                    return []
         if fields and not (source and year):
             return []
         if fields:
@@ -131,7 +174,7 @@ class PgKnowledge:
                 pass
         return evidence[:limit]
 
-    def live_search(self, query, limit=2):
+    def live_search(self, query, limit=2, *, fallback=False):
         """Read recent notices from one approved official listing without changing the index."""
         source = source_for_school(query)
         if source is None:
@@ -145,7 +188,9 @@ class PgKnowledge:
             candidate = urljoin(config["list_url"], anchor["href"])
             candidate_id = parse_qs(urlparse(candidate).query).get({"snu": "bbsidx", "korea": "no", "unist": "articleNo"}[source])
             if candidate_id:
-                title_by_id[candidate_id[0]] = anchor.get_text(" ", strip=True)
+                label = anchor.get_text(" ", strip=True)
+                if len(label) > len(title_by_id.get(candidate_id[0], "")):
+                    title_by_id[candidate_id[0]] = label
         def notice_id(url):
             query_params = parse_qs(urlparse(url).query)
             key = {"snu": "bbsidx", "korea": "no", "unist": "articleNo"}[source]
@@ -156,12 +201,23 @@ class PgKnowledge:
         links.sort(key=notice_id, reverse=True)
         requested_year = re.search(r"20\d{2}", query)
         found = []
+        attempts = 0
         for url in links[:8]:
             title = title_by_id.get(str(notice_id(url)), "")
+            if fallback:
+                if attempts >= 2:
+                    break
+                if requested_year and re.search(r"20\d\d학년도", title) and requested_year[0] not in title:
+                    continue
+                if ("후기" in query and "전기" in title) or ("전기" in query and "후기" in title):
+                    continue
+                if re.search("기숙사|생활관|housing|dormitor", query, re.I) and not re.search("기숙사|생활관|housing|dormitor", title, re.I):
+                    continue
             if title and (re.search(r"U-WURF|OPEN-LAB|토크\s*콘서트", title, re.I)
                           or not re.search(r"입학|모집|전형|원서|신입생|admission|application", title, re.I)):
                 continue
             try:
+                attempts += 1
                 doc = collector.extract(source, url, collector.get(url))
             except (requests.RequestException, RuntimeError, ValueError):
                 continue

@@ -6,8 +6,10 @@ from typing import Any, Callable, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from ..domain import faculty, programs
+from . import discovery
 from ..domain.language import question_language
-from ..domain.profile import Profile, resolve, HYBRID, BLOCK, NAMES, topics
+from ..domain.profile import Profile, resolve, HYBRID, BLOCK, NAMES, topics, schools
 from .profile import ProfileTool
 from ..domain.dates import schedule_fields
 from ..domain.question import admissions_question
@@ -34,6 +36,7 @@ AMBIGUOUS_ULDAE = re.compile(r"(?<!서)울대")
 
 class SupervisorState(TypedDict, total=False):
     profile: Profile | None
+    discovery: str
     question: str
     language: str
     session_id: str
@@ -56,6 +59,8 @@ class SupervisorAgent:
         graph.add_node("route", self._route)
         graph.add_node("rag_worker", self._rag)
         graph.add_node("web_worker", self._web)
+        graph.add_node("programs", lambda state: {"result": discovery.program_answer(self.knowledge, state)})
+        graph.add_edge("programs", END)
         graph.add_node("decline", self._decline)
         graph.add_node("recall", self._recall)
         self.profile_tool = ProfileTool(knowledge, model)
@@ -63,7 +68,7 @@ class SupervisorAgent:
         graph.add_edge("profile", END)
         graph.add_edge(START, "route")
         graph.add_conditional_edges("route", lambda state: {
-            "web": "web_worker", "reject": "decline", "clarify": "decline", "recall": "recall", "profile": "profile"
+            "web": "web_worker", "programs": "programs", "reject": "decline", "clarify": "decline", "recall": "recall", "profile": "profile"
         }.get(state["worker"], "rag_worker"))
         graph.add_edge("rag_worker", END)
         graph.add_edge("web_worker", END)
@@ -81,6 +86,7 @@ class SupervisorAgent:
         model_called = False
         profile = None
         profile_prompt = False
+        query = discovery.resolve_query(question, state.get("history", []))
         if state["language"] == "unsupported":
             worker, reason = "reject", "Only Korean and English questions are accepted"
         elif SCHOOL_RECALL.search(question):
@@ -97,6 +103,17 @@ class SupervisorAgent:
             worker, reason = "reject", "Request is outside graduate admissions"
         elif BLOCK.search(question) and not URL.search(question) and topics(question):
             worker, reason = "reject", "Unsafe or unrelated mixed profile request"
+        elif faculty.FACULTY.search(query) and (faculty.UNSAFE.search(query) or BLOCK.search(query)):
+            worker, reason = "reject", "Private, reputational or unsafe faculty request"
+        elif faculty.FACULTY.search(query):
+            if not schools(query) or (faculty.CONTACT.search(query) and len(schools(query)) > 1):
+                worker, reason = "clarify", "Specify a supported faculty directory"
+            else:
+                worker, reason = "web", "Look up public academic information in approved CS directories"
+        elif programs.is_program(query) and not BLOCK.search(query):
+            year, term, degree, _ = programs.slots(query)
+            worker = "programs" if year and term and degree is not None and len(schools(query)) == 1 else "clarify"
+            reason = "Select degree columns from a matching intake or ask for missing constraints"
         elif profile := resolve(question, state.get("history", [])):
             if profile.category == "classify":
                 model_called = profile_prompt = True
@@ -170,20 +187,27 @@ class SupervisorAgent:
         if profile_prompt:
             step["result"]["prompt_version"] = "profile/v1"
         self.knowledge.log_step(state["session_id"], "supervisor_route", reason, duration_ms, {"selected": worker})
-        progress("route", {"rag": "RAG 작업자에게 전달했습니다", "web": "공식 웹 작업자에게 전달했습니다",
+        progress("route", {"programs": "학위별 모집단위를 확인합니다", "rag": "RAG 작업자에게 전달했습니다", "web": "공식 웹 작업자에게 전달했습니다",
                            "reject": "지원 범위를 확인하고 있습니다", "clarify": "추가로 필요한 정보를 확인하고 있습니다",
                            "profile": "학교 공식 자료와 확인일을 조회하고 있습니다",
                            "recall": "이 대화의 최근 질문을 확인하고 있습니다"}[worker])
-        return {"worker": worker, "route_step": step, "route_usage": usage, "profile": profile}
+        return {"worker": worker, "route_step": step, "route_usage": usage, "profile": profile, "discovery": query}
 
     def _rag(self, state):
         question = state["question"]
         profile = state.get("profile")
         if profile and profile.category in HYBRID and not SUPPORTED.search(question):
             question = NAMES[profile.schools[0]][state["language"] == "en"] + " " + question
-        return {"result": self.rag_agent.run(question, state["session_id"], state["history"], state.get("progress"))}
+        result = self.rag_agent.run(question, state["session_id"], state["history"], state.get("progress"))
+        if (not result.get("sources") and len(schools(question)) == 1
+                and any(s["tool"] == "search_kb" and s["result"].get("hits") == 0 for s in result["steps"])
+                and hasattr(self.web_agent, "fallback") and not BLOCK.search(question)):
+            result = self.web_agent.fallback(state, result, question)
+        return {"result": result}
 
     def _web(self, state):
+        if faculty.FACULTY.search(state["discovery"]):
+            return {"result": self.web_agent.directory(state)}
         return {"result": self.web_agent.run(state["question"], state["session_id"], state["history"], state.get("progress"))}
 
     def _recall(self, state):
@@ -213,7 +237,12 @@ class SupervisorAgent:
         if state["language"] == "unsupported":
             answer = "한국어 또는 영어로 질문해 주세요. / Please ask in Korean or English."
         elif state["worker"] == "clarify":
-            if state.get("profile"):
+            if faculty.FACULTY.search(state["discovery"]):
+                answer = ("Which university? For contact details specify one professor." if english else
+                          "어느 학교인가요? 연락처는 교수 한 분의 성함도 알려주세요.")
+            elif programs.is_program(state["discovery"]):
+                return {"result": discovery.program_answer(self.knowledge, state)}
+            elif state.get("profile"):
                 answer = ("Which university and topic? For a comparison, name two schools and one topic." if english else
                           "어느 학교의 어떤 정보가 궁금하세요? 비교할 때는 학교 두 곳과 항목 하나를 알려주세요.")
             elif AMBIGUOUS_ULDAE.search(admissions_question(state["question"])):
@@ -239,6 +268,8 @@ class SupervisorAgent:
         progress = progress or (lambda *_: None)
         language = question_language(question)
         cache_key = self.cache.key(question, history) if language != "unsupported" else None
+        if faculty.FACULTY.search(question) or programs.is_program(question):
+            cache_key = None
         revision = None
         if cache_key and hasattr(self.knowledge, "corpus_revision"):
             try:
@@ -267,6 +298,6 @@ class SupervisorAgent:
         result["worker"] = state["worker"]
         result["response_language"] = language
         result["cache_hit"] = False
-        if cache_key and revision is not None and state["worker"] == "rag":
+        if cache_key and revision is not None and state["worker"] == "rag" and not any(step["tool"] == "search_official_web" for step in result["steps"]):
             self.cache.put(cache_key, revision, result)
         return result

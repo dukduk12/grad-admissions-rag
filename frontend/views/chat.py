@@ -91,7 +91,7 @@ def render():
         with st.chat_message("assistant"):
             st.text(turn["answer"])
             if turn.get("worker"):
-                worker_name = {"web": "공식 웹", "rag": "자료 검색", "profile": "학교 기본 정보",
+                worker_name = {"web": "공식 웹", "programs": "학위별 모집표", "rag": "자료 검색", "profile": "학교 기본 정보",
                                "reject": "범위 제한", "clarify": "질문 확인",
                                "recall": "최근 대화 확인"}.get(turn["worker"], turn["worker"])
                 st.caption(f"담당 경로: {worker_name}" + (" · 반복 질문 캐시" if turn.get("cache_hit") else ""))
@@ -107,7 +107,9 @@ def render():
                     for i, source in enumerate(turn["sources"], 1):
                         link = source["url"] + (f"#page={source['page_number']}" if source.get("source_type") == "pdf" and source.get("page_number") else "")
                         method = source.get("retrieval_method")
-                        score_label = ("학교 공식 자료 · 검토일 " + source["collected_at"] if method == "university_profile" else
+                        score_label = ("공식 교수진 · 연구실" if method in {"search_faculty", "search_labs"} else
+                                       "학위별 모집표" if method == "degree_table" else
+                                       "학교 공식 자료 · 검토일 " + source["collected_at"] if method == "university_profile" else
                                        "모집 일정 직접 확인" if method == "verified_date_lookup" else
                                        "실시간 공식 웹" if source.get("source_type") == "live_html" else
                                        f"교차 인코더 {source['score']:.3f}" if method == "hybrid_cross_encoder" else

@@ -51,7 +51,7 @@ class OllamaModel:
         if tools:
             payload["tools"] = tools
         if json_mode:
-            payload["format"] = "json"
+            payload["format"] = json_mode if isinstance(json_mode, dict) else "json"
         try:
             response = requests.post(f"{self.base}/api/chat", json=payload, timeout=240)
             response.raise_for_status()
@@ -63,6 +63,18 @@ class OllamaModel:
                  ("prompt_eval_count", "eval_count", "prompt_eval_duration", "eval_duration", "total_duration")}
         telemetry.observe_ollama(phase, usage)
         return result.get("message", {}), usage
+
+    def compare_labs(self, choices):
+        path = Path(__file__).resolve().parents[2] / "config/prompts/profile/v1/compare_labs.md"
+        messages = [{"role": "system", "content": path.read_text(encoding="utf-8")},
+                    {"role": "user", "content": json.dumps(choices, ensure_ascii=False)}]
+        schema = {"type": "object", "additionalProperties": False, "required": list(choices),
+                  "properties": {k: {"type": "integer", "enum": list(range(len(v)))}
+                                 for k, v in choices.items()}}
+        msg, usage = self._chat(messages, max_tokens=140, phase="profile", json_mode=schema)
+        indices = json.loads(msg["content"])
+        return {k: choices[k][i] for k, i in indices.items()
+                if k in choices and type(i) is int and 0 <= i < len(choices[k])}, usage
 
     def profile_json(self, task, data):
         if task not in {"intent", "highlights"}:
