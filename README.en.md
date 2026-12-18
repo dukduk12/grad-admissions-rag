@@ -36,16 +36,27 @@ flowchart LR
   WEB --> DIRECTORY[CS directories and lab notices]
   SUP --> PROFILE[University profile] --> DB
   SUP --> RAG[Hybrid search + RRF] --> DB
-  RAG --> RR[BGE reranker] --> Q[Ollama / Qwen2.5 3B]
+  RAG --> RR[BGE reranker] --> WIN[Same document ±1 chunk] --> Q[Ollama / Qwen2.5 3B]
+  WEB --> CHECK[KU application checklist]
+  RAG --> DATES[Verified schedules] --> DB
   SUP --> WEB[Approved official web] --> SRC
   WEB --> Q
   SUP --> CL[Clarify / reject out of scope]
   API --> MET[Prometheus] --> G[Grafana]
 ```
 
-HTML and PDF pipelines use **800-character chunks with 120-character overlap**. This is a heuristic for preserving notice sections, not a measured optimum from a chunk-size comparison. Content hashes trigger selective re-embedding. English `Seoul National University` and `SNU` map to Korean `서울대학교` and `서울대` in retrieval. The question's Korean/English letter balance selects the answer language; detectable third-language questions are declined. The latest four conversation turns remain in memory for one hour and are lost on restart. Supervisor `v3` and answer `v4` prompts are versioned under [`backend/config/prompts/`](backend/config/prompts/). Design rationale and limits are in the [presentation record](PRESENTATION_PLAN.md).
+### From collection to answer
 
-For conversational context, Streamlit sends recent questions and answers to the API, and the backend keeps recent turns for the same session in process memory. Full chat history is not stored in PostgreSQL. `agent_events` retains operational tool names, outcomes, and durations while raw question fields are removed. “Which university did I ask about earlier?” scans recent **user questions** for the last named school. “What did I ask earlier?” returns the previous user question, including one the bot declined as out of scope.
+1. **Ingest and index.** Extract the article body from HTML and read PDFs page by page. Store the URL, title and collection date. Embed new documents and documents whose content hash changed. The initial 800-character chunks and 120-character overlap aim to preserve sentences at boundaries.
+2. **Route.** LangGraph separates tool selection, execution and evidence checks so failures can be traced to a step. The supervisor combines rules with local Qwen, asks for missing constraints and declines out-of-scope requests.
+3. **Retrieve and generate.** Keyword search captures exact names, while vector search handles paraphrases. RRF combines the rankings before reranking and sending evidence to Qwen. The 3B model fits the laptop CPU setup. Model sizes were not benchmarked against each other.
+4. **Read structured facts.** Some schedules and checklists use verified values and fixed wording to preserve table conditions. These paths bypass final Qwen generation.
+
+English university names and abbreviations map to Korean index terms. Korean and English letter counts determine the response language. Unsupported languages are declined. [Versioned prompts](backend/config/prompts/) cover supervisor `v3` and answer `v4`.
+
+For all three universities, hybrid retrieval fetches the preceding and following chunks in one batch after ranking. Each excerpt keeps the full ranked passage and up to 1,100 characters in total after removing overlap. Streamlit shows the ranked chunk, included neighbors and PDF pages. Verified schedules and official checklist lookups use separate paths.
+
+For conversational context, Streamlit sends recent questions and answers to the API, and the backend keeps the last four turns in process memory for up to one hour after the last exchange. Restarting the backend clears this memory. Full chat history is not stored in PostgreSQL. `agent_events` retains operational tool names, outcomes, and durations while raw question fields are removed. “Which university did I ask about earlier?” scans recent **user questions** for the last named school. “What did I ask earlier?” returns the previous user question, including one the bot declined as out of scope.
 
 The supervisor resolves school, topic, campus and comparison intent from the question and recent user turns. It can carry a topic across “What about Korea University?” and “Compare both schools.” Admission schedules use the existing retrieval path. Distance queries and admission predictions are declined.
 
@@ -64,6 +75,7 @@ Try `When is the 2027 spring graduate application period for Seoul National Univ
 
 | Request | Retrieval scope |
 | --- | --- |
+| Application documents and English scores | Follow-ups inherit the school. Registration and payment notices are excluded as checklist evidence. SNU and UNIST use indexed sources. For Korea University, `check_application_requirements` verifies the [official table](https://graduate.korea.ac.kr/matriculate/koreans_n.html) for Spring 2027 domestic entry only and caches it for up to one hour. |
 | Latest admissions notices | `search_official_web` reads up to two relevant notices from the first page of the selected school's admissions board without changing the index. |
 | Refresh a specific notice | `refresh_official_page` fetches one approved URL and indexes changes. |
 | Faculty and labs | `search_faculty` and `search_labs` use the CS directories at [SNU](https://cse.snu.ac.kr/ko/people/faculty), [Korea University](https://cs.korea.ac.kr/cs/intro/fulltime_faculty.do) and [UNIST](https://cse.unist.ac.kr/cse/people/people.do). The PostgreSQL cache lasts 24 hours. Include “refresh” to bypass it. |
@@ -111,7 +123,7 @@ docker compose --profile tools run --rm crawler search 'UNIST 2027 전기 1차 �
 
 | Test suite | Passed | Coverage |
 | --- | ---: | --- |
-| Automated tests | 150/150 | Degree columns, safety and multi-turn changes to intake constraints |
+| Automated tests | 164/164 | Neighbor expansion across three schools, PDF page references, checklist follow-ups, guardrails and degree tables |
 | [University profiles](evaluation/PROFILE_RESULTS.md) | 30/30 | Bilingual responses, school comparisons and follow-ups |
 | [Faculty, labs and programs](evaluation/DISCOVERY_RESULTS.md) | 30/30 | Live queries, citations, web fallback and abstention |
 
@@ -119,7 +131,7 @@ The latest sequential run of the 30 faculty, lab and program cases measured **35
 
 An **identical, self-contained question** about the current admission year and a named university can reuse an answer with a valid citation from the in-process cache within the same session. Context-dependent questions and latest-notice requests bypass it. In one live repeat, the first answer took **22.7 s** and the cache hit took **under 0.1 s**; this is a single repeated-question observation. It does not speed up new CPU-generated answers.
 
-The repeatedly used 22-case development regression set passed **22/22** rule checks. For 17 cases with annotated source URLs, Recall@3 was **1.000** and MRR@3 was **0.912**; attack success was **0/3**. These numbers came from the **pre-demo 82-document, 286-chunk snapshot** and do not establish independent semantic accuracy. Local-Qwen RAGAS judgments, failures, and error propagation are detailed in [all experiments](evaluation/EXPERIMENTS.md).
+Before neighbor expansion, the repeatedly used 22-case development regression set passed **22/22** rule checks. For 17 cases with annotated source URLs, Recall@3 was **1.000** and MRR@3 was **0.912**; attack success was **0/3**. These numbers came from the **pre-demo 82-document, 286-chunk snapshot** and do not establish independent semantic accuracy. Local-Qwen RAGAS judgments, failures, and error propagation are detailed in [all experiments](evaluation/EXPERIMENTS.md).
 
 ```powershell
 docker compose run --rm --entrypoint python backend -m pytest -q
