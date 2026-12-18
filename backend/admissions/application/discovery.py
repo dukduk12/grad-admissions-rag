@@ -14,10 +14,19 @@ GUIDE = {"korea": "https://graduate.korea.ac.kr/matriculate/koreans_n.html",
 
 def resolve_query(q, history):
     """Recover only recent user constraints for a short continuation."""
-    prior = [m["content"] for m in history[-8:] if m["role"] == "user"]
+    prior = [m["content"] for m in history if m["role"] == "user"][-4:]
     if not prior:
         return q
-    old = prior[-1]
+    old = prior[0]
+    for turn in prior[1:]:
+        old = _continue(turn, old)
+    return _continue(q, old)
+
+
+def _continue(q, old):
+    """A new subject replaces the previous one. Only narrow follow-ups inherit slots."""
+    if faculty.UNSAFE.search(old):
+        return q
     short = re.fullmatch(r"(?:그럼|그러면|what about|how about)?\s*(?:은|는)?[?？!. ]*", SCHOOL.sub("", q), re.I)
     if faculty.FACULTY.search(old) and not faculty.UNSAFE.search(old):
         if short and schools(q):
@@ -30,7 +39,7 @@ def resolve_query(q, history):
         rest = SCHOOL.sub("", q)
         for pattern in (programs.YEAR, programs.TERM, programs.DEGREE, programs.ROUND):
             rest = pattern.sub("", rest)
-        if re.fullmatch(r"(?:그럼|그러면)?[\s학년도과정은는?？.!]*", rest):
+        if re.fullmatch(r"(?:그럼|그러면|what about|how about)?[\s학년도과정은는?？.!]*", rest.strip(), re.I):
             base = SCHOOL.sub("", old) if schools(q) else old
             for pattern in (programs.YEAR, programs.TERM, programs.DEGREE, programs.ROUND):
                 if pattern.search(q):

@@ -34,6 +34,22 @@ def test_clarification_and_replacement():
     assert slots(resolve_query("그럼 2차 박사는?", history)) == (2027, "spring", 2, "second")
 
 
+def test_program_followup_accumulates_constraints_across_turns():
+    history = [{"role": "user", "content": q} for q in
+               ["이번에 석사 모집하는 과는 어디야?", "서울대", "2027 전기"]]
+    query = resolve_query("그럼 박사는?", history)
+    assert is_program(query) and "서울대" in query
+    assert slots(query) == (2027, "spring", 2, None)
+    assert resolve_query("서울대 인재상", history) == "서울대 인재상"
+
+
+def test_program_followup_does_not_recover_expired_or_interrupted_topic():
+    history = [{"role": "user", "content": q} for q in
+               ["석사 모집 학과", "서울대", "2027", "전기", "그럼 박사는?"]]
+    assert not is_program(resolve_query("그럼 석사는?", history))
+    assert resolve_query("2027 전기", history[:2] + [{"role": "user", "content": "날씨"}]) == "2027 전기"
+
+
 def test_directory_rejects_offsite_profile_and_private_email():
     page = BeautifulSoup("""
         <div class="pro_list"><a href="https://example.org/"><dl><dt>가나다</dt></dl></a>
