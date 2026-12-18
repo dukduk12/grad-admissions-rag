@@ -1,13 +1,13 @@
 # 발표 자료 연구형 개편안
 
-2026-12-17 기준. [Figma Slides](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42)는 **Brief 5장 + 상세 19장 + 미구현 제안 1장, 총 25장**이다. 아래의 연구형 문구와 실제 화면 캡처는 반영했다. 신규 공지 삽입→색인→인용은 [MP4 녹화 영상](presentation/evidence/demo-unist-refresh.mp4)으로 확인했다. 별도 평가 holdout과 청킹 ablation은 아직 실행하지 않았다. 발표 본문은 영어다.
+2026-12-18 기준. [Figma Slides](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42)는 **Brief 5장 + 상세 19장 + 미구현 제안 1장, 총 25장**이다. Brief 5장의 서비스 수·수집 건수·프롬프트 버전·모니터링 범위를 현재 구현과 대조해 수정했고, 상세 18장의 Grafana 캡처를 실제 질문 후 7개 LLM 패널 화면으로 교체했다. 신규 공지 삽입→색인→인용은 [MP4 녹화 영상](presentation/evidence/demo-unist-refresh.mp4)으로 확인했다. 별도 평가 holdout과 청킹 ablation은 아직 실행하지 않았다. 발표 본문은 영어다.
 
 ## 실제 반영과 캡처 출처
 
 | 장표 | 실제 증거 | 해석 범위 |
 | --- | --- | --- |
 | [12 · DB](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=34-31) | [삽입 후 DB](presentation/evidence/demo-indexed.png) | 83문서·287 임베딩 청크의 읽기 전용 현황 |
-| [18 · Grafana](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=35-73) | [Grafana](presentation/evidence/grafana-overview.png) | 최근 15분의 토큰·지연·도구·수집 지표와 사이트별 현황 |
+| [18 · Grafana](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=35-73) | [실제 질문 후 7개 LLM 패널](presentation/evidence/grafana-llm-7-live.png) | 2026-12-18 질문 1건 후 토큰·지연·도구·VRAM 할당 확인; p95는 단일 표본의 버킷 추정값 |
 | [21 · 답변](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=92-106) | [신규 UNIST 공지 질문](presentation/evidence/demo-answer.png) | 삽입 직후 같은 공지가 `[1]`로 인용된 RAG 답변 |
 | [22 · 검색 근거](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=92-132) | [실제 근거 패널](presentation/evidence/demo-citation.png) | 신규 HTML 공지가 1순위인 단일 사례; 검색 품질의 일반화 아님 |
 | [23 · 평가](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=92-158) | [실제 평가 화면](presentation/evidence/app-evaluation.png) | 수정 전 21/22와 수정 후 22/22의 커밋된 스냅샷 |
@@ -30,7 +30,7 @@
 | 상세 14–15 | 버전별 역할 프롬프트, 근거 인용 계약, 한영 분기, 주입 지시의 신뢰 경계, 세션 맥락 | 실제 프롬프트 diff, 한영 답변·후속 질문 trace |
 | 상세 16 | 22문항의 유형 구성과 정답 URL 주석 **17건**. 같은 문항으로 수정과 평가를 반복했으므로 **development set**으로 표시 | 문항 유형 막대그래프, 정답 URL·체크 규칙의 샘플 |
 | 상세 17 | 규칙 검사, Recall@3, MRR@3, RAGAS ID 지표, Faithfulness, FactualCorrectness의 정의·분모·해석 경계 | 지표 정의 카드와 v2 → 수정 전 v3 → 수정 후 v3 오류 전파 도표 |
-| 상세 18–19 | 토큰·지연·CPU/RAM·도구/수집 지표의 운영 목적과 라이브 수집 → 색인 → 검색 → 답변 확인 | Grafana, Streamlit 단계, DB 화면의 실제 캡처 |
+| 상세 18–19 | Grafana 7개 LLM 패널과 Prometheus에 남은 수집·CPU/RAM 지표의 역할, 라이브 수집 → 색인 → 검색 → 답변 확인 | 실제 질문 후 Grafana, Streamlit 단계, DB 화면의 실제 캡처 |
 | 상세 20, 25 | 현재 한계와 다음 실험. Airflow ETL 분리는 **미구현 제안**으로 유지 | 후속 실험 표, 현행/제안 아키텍처 구분 |
 | 상세 21–24 | 실제 질문·근거·평가·수집 화면을 각각 큰 증거와 짧은 해석으로 제시 | 위 표에 연결한 라이브 앱 캡처 |
 

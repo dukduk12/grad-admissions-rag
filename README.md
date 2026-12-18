@@ -85,7 +85,11 @@ docker compose run --rm --entrypoint python backend -m pytest -q
 docker compose --profile tools run --rm evaluation --output evaluation/results/supervisor-v3-context-fixed-full-judge-22.jsonl
 ```
 
-Grafana는 **LLM 중심 7개 패널**만 보여 줍니다: 채팅 결과, 전체 답변 p95 지연, Ollama 입력·출력 토큰, 단계별 Ollama p95 지연, Ollama 호출 결과, 에이전트 도구 호출, Ollama VRAM 할당. 이 지표로 답변 실패·느린 단계·토큰 비용·도구 분기를 확인합니다. 이 PC는 Qwen을 CPU로 실행했으므로 VRAM `0`은 GPU 사용률이 아닙니다. 문서·청크·수집·컨테이너 CPU/메모리 지표는 Prometheus `/metrics`에 계속 노출되며, 문서 상태는 Streamlit의 **DB 확인**, 질문별 출처·점수·단계는 **내부 동작**에서 확인합니다.
+Grafana는 **LLM 중심 7개 패널**만 보여 줍니다: 채팅 결과, 전체 답변 p95 지연, Ollama 입력·출력 토큰, 단계별 Ollama p95 지연, Ollama 호출 결과, 에이전트 도구 호출, Ollama VRAM 할당. 시연처럼 요청이 적을 때도 값이 보이도록 누적 지표는 **백엔드 재시작 이후**를 기준으로 합니다. 문서·청크·수집·컨테이너 CPU/메모리 지표는 Prometheus `/metrics`에 계속 노출되며, 문서 상태는 Streamlit의 **DB 확인**, 질문별 출처·점수·단계는 **내부 동작**에서 확인합니다.
+
+![실제 질문 이후 Grafana의 LLM 지표 7개](presentation/evidence/grafana-llm-7-live.png)
+
+2026-12-18에 “2027학년도 전기 서울대학교 일반대학원 원서접수 기간은 언제인가요?”를 실제 API에 질문한 뒤 캡처했습니다. 답변 1건·출처 3건·도구 단계 4건, Ollama 입력 **755(supervisor)+2,830(answer)** 토큰과 출력 **17+62** 토큰, 단계별 Ollama 호출 각 1건, 도구 호출 4종 각 1건이 기록됐습니다. API 응답은 **71.8초**였고, Grafana의 답변 p95 **78초**는 히스토그램 버킷 보간값입니다. **표본 1건의 p95를 일반적인 지연 성능으로 해석할 수 없습니다.** VRAM `0 B`는 이 실행에서 GPU 할당이 측정되지 않았다는 뜻입니다.
 
 ## 코드와 한계
 
@@ -97,4 +101,4 @@ Grafana는 **LLM 중심 7개 패널**만 보여 줍니다: 채팅 결과, 전체
 | [`ops/`](ops/) | Prometheus·Grafana 설정 |
 | [`evaluation/`](evaluation/) · [`tests/`](tests/) | 회귀셋, RAGAS, 단위 테스트 |
 
-수집기는 허용 도메인·경로, `robots.txt`, 요청 간격, 재시도, 중복 해시를 검사합니다. 스캔 PDF OCR과 일반 웹 검색은 지원하지 않습니다. 월간 스케줄러는 선택 사항이고, [Airflow ETL 분리](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=82-2)는 **미구현 제안**입니다. 깨끗한 볼륨에서의 전체 설치와 Zoom 화면 공유는 별도 리허설이 필요합니다.
+수집기는 허용 도메인·경로, `robots.txt`, 요청 간격, 재시도, 중복 해시를 검사합니다. 스캔 PDF OCR과 일반 웹 검색은 지원하지 않습니다. 월간 스케줄러는 Compose 서비스로 구현했지만 위 시연 실행에는 포함하지 않았습니다. [Airflow ETL 분리](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=82-2)는 **미구현 제안**입니다. 깨끗한 볼륨에서의 전체 설치와 Zoom 화면 공유는 별도 리허설이 필요합니다.

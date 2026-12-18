@@ -85,7 +85,11 @@ docker compose run --rm --entrypoint python backend -m pytest -q
 docker compose --profile tools run --rm evaluation --output evaluation/results/supervisor-v3-context-fixed-full-judge-22.jsonl
 ```
 
-Grafana now shows **seven LLM-focused panels**: chat outcomes, end-to-end p95 latency, Ollama prompt and response tokens, Ollama p95 latency by phase, Ollama call outcomes, agent tool calls, and reported Ollama VRAM allocation. They expose answer failures, slow phases, token cost, and routing. Qwen ran on CPU on the tested machine, so VRAM `0` is not a GPU utilization percentage. Document, chunk, crawl, and container CPU/memory metrics remain available from Prometheus `/metrics`. Use Streamlit's **DB view** for index state and **internal steps** for per-question evidence, scores, and routing.
+Grafana now shows **seven LLM-focused panels**: chat outcomes, end-to-end p95 latency, Ollama prompt and response tokens, Ollama p95 latency by phase, Ollama call outcomes, agent tool calls, and reported Ollama VRAM allocation. Cumulative panels show values **since the backend restarted**, so sparse demo traffic remains visible. Document, chunk, crawl, and container CPU/memory metrics remain available from Prometheus `/metrics`. Use Streamlit's **DB view** for index state and **internal steps** for per-question evidence, scores, and routing.
+
+![Seven live Grafana LLM panels after a real question](presentation/evidence/grafana-llm-7-live.png)
+
+Captured on 2026-12-18 after asking when SNU's 2027 spring graduate application window opens. The response had one completed chat, three sources, and four tool steps. Ollama recorded **755+2,830 input** and **17+62 output** tokens across supervisor and answer phases, one call per phase, and one call for each of four agent steps. The API took **71.8 s**. Grafana's **78 s p95** is a histogram bucket estimate from **one response**, not a general latency estimate. VRAM `0 B` means no GPU allocation was measured in this run.
 
 ## Repository and limits
 
@@ -97,4 +101,4 @@ Grafana now shows **seven LLM-focused panels**: chat outcomes, end-to-end p95 la
 | [`ops/`](ops/) | Prometheus and Grafana configuration |
 | [`evaluation/`](evaluation/) · [`tests/`](tests/) | Regression cases, RAGAS, unit tests |
 
-The collector enforces domain/path allowlists, `robots.txt`, request delays, retries, and content-hash deduplication. Scanned-PDF OCR and arbitrary web search are unsupported. Monthly scheduling is optional; the [Airflow ETL split](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=82-2) is an **unimplemented proposal**. A clean-volume installation and Zoom screen-share rehearsal remain to be checked.
+The collector enforces domain/path allowlists, `robots.txt`, request delays, retries, and content-hash deduplication. Scanned-PDF OCR and arbitrary web search are unsupported. A monthly scheduler exists as a Compose service but was not started for this demo. The [Airflow ETL split](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=82-2) is an **unimplemented proposal**. A clean-volume installation and Zoom screen-share rehearsal remain to be checked.
