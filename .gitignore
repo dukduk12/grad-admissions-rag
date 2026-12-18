@@ -6,6 +6,10 @@ __pycache__/
 data/
 *.log
 evaluation/results/*.jsonl
+evaluation/DISCOVERY_RESULTS.md
+evaluation/PROFILE_RESULTS.md
+/PRESENTATION_PLAN.md
+/presentation/
 AGENTS.md
 ASSIGNMENT_AUDIT.md
 skills/

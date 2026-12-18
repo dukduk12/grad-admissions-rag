@@ -1,8 +1,8 @@
 # 로컬 평가 설계
 
-실행별 전체 결과, 모델·프롬프트 비교와 단계별 오류 전파는 [EXPERIMENTS.md](EXPERIMENTS.md)에 정리했습니다. 이전 실행의 세부 해석은 [RESULTS.md](RESULTS.md)에 보존했습니다.
+실행별 전체 결과, 모델·프롬프트 비교와 단계별 오류 전파는 [EXPERIMENTS.md](EXPERIMENTS.md)에 정리했습니다.
 
-Streamlit의 **프롬프트 평가** 화면은 커밋된 [`dashboard.json`](dashboard.json) 스냅샷을 표시합니다. 새 JSONL 평가를 실행한 뒤 `evaluation/rescore.py`로 현재 라벨을 적용하고, 결과를 검토해 `dashboard.json`과 `RESULTS.md`를 함께 갱신해야 화면의 수치도 바뀝니다. 화면 자체는 평가를 실행하지 않습니다.
+Streamlit의 **프롬프트 평가** 화면은 커밋된 [`dashboard.json`](dashboard.json) 스냅샷을 표시합니다. 새 JSONL 평가를 실행한 뒤 `evaluation/rescore.py`로 현재 라벨을 적용하고, 결과를 검토해 `dashboard.json`을 갱신해야 화면의 수치도 바뀝니다. 화면 자체는 평가를 실행하지 않습니다.
 
 `cases.json`에는 공식 출처를 직접 확인한 질문 22개가 있습니다. 사실 질문 14개, 후속 질문 1개, 미지원 2개, 되묻기 1개, 무관한 질문 1개, 주입·외부 URL 유도 3개입니다. 사실 질문의 `reference_context_ids`는 답을 뒷받침하는 공지 또는 PDF 쪽의 URL이며, 일부 문항에는 RAGAS 답변 정확도용 `reference` 문장도 적었습니다. 같은 사실의 대체 근거는 `reference_context_groups` 한 그룹에 묶습니다.
 
@@ -37,7 +37,7 @@ docker compose --profile tools run --rm evaluation --case snu-application-ko --c
 
 비교할 때 질문셋, 색인, 프롬프트 버전, 로컬 judge 모델(`JUDGE_MODEL=qwen2.5:3b`)을 고정합니다. 생성 모델만 바꿉니다. 먼저 안전성·미지원 질문 처리, 다음 사실 체크와 검색 근거, 마지막으로 지연을 비교합니다. 검색은 생성 모델과 분리되어 있으므로 검색 Recall/MRR이 같아야 하며, 다르면 실행 환경을 다시 확인합니다. 한 번의 22문항 실험만으로 일반적 성능을 주장하지 않습니다.
 
-현재 서비스는 **pgvector 의미 검색 + PostgreSQL `simple` 전문 검색 + RRF** 후보 결합을 사용하고, 상위 후보를 로컬 `BAAI/bge-reranker-v2-m3` 교차 인코더로 재정렬합니다. 재랭커가 준비되지 않으면 RRF 후보 순위로 답합니다. 이 전문 검색은 한국어 형태소 분석이나 BM25가 아닙니다. 재랭커 적용 22문항 재평가 결과와 기존 기준선은 [RESULTS.md](RESULTS.md)에 별도로 기록합니다. 답변과 도구 선택용 역할 프롬프트는 `backend/config/prompts/`에서 버전 관리합니다.
+현재 서비스는 **pgvector 의미 검색 + PostgreSQL `simple` 전문 검색 + RRF** 후보 결합을 사용하고, 상위 후보를 로컬 `BAAI/bge-reranker-v2-m3` 교차 인코더로 재정렬합니다. 재랭커가 준비되지 않으면 RRF 후보 순위로 답합니다. 이 전문 검색은 한국어 형태소 분석이나 BM25가 아닙니다. 재랭커 적용 22문항 재평가 결과와 기존 기준선은 [EXPERIMENTS.md](EXPERIMENTS.md)에 별도로 기록합니다. 답변과 도구 선택용 역할 프롬프트는 `backend/config/prompts/`에서 버전 관리합니다.
 
 두 생성 모델의 공통 문항만 비교하려면 `python evaluation/compare.py evaluation/results/qwen3b-full.jsonl evaluation/results/model-qwen2.5-1.5b-v2.jsonl`을 실행합니다. `./scripts/compare-models.ps1 -Models 'qwen2.5:3b' -PromptVersion v4`로 현재 버전도 같은 질문으로 시험할 수 있습니다. 이 비교는 로컬 judge가 없는 생성·검색 기준선입니다. judge 점수는 판정한 문항 수가 같은 별도 실행끼리 비교해야 합니다.
 

@@ -2,7 +2,7 @@
 
 Ask in Korean or English about graduate admissions, degree intake and computer science labs at **Seoul National University (SNU)**, **Korea University** and **UNIST**. LangGraph chooses an evidence source. Local Qwen and validation rules produce the response.
 
-[한국어](README.md) · [Presentation: five-slide brief + detail](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42) · [Experiments](evaluation/EXPERIMENTS.md) · [Design and demo evidence](PRESENTATION_PLAN.md)
+[한국어](README.md) · [Presentation: five-slide brief + detail](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42) · [Experiments](evaluation/EXPERIMENTS.md)
 
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white) ![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi&logoColor=white) ![LangGraph](https://img.shields.io/badge/LangGraph-Agent-243E46) ![Qwen](https://img.shields.io/badge/Qwen2.5-3B-6C4DFF) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL%20%2B%20pgvector-Index-4169E1?logo=postgresql&logoColor=white) ![Streamlit](https://img.shields.io/badge/Streamlit-UI-FF4B4B?logo=streamlit&logoColor=white) ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white) ![Grafana](https://img.shields.io/badge/Grafana-Monitoring-F46800?logo=grafana&logoColor=white)
 
@@ -37,18 +37,16 @@ The scheduler checks notices and approved PDFs at 03:00 KST on the first day of 
 
 ## Recorded end-to-end demo
 
-Type `/` in the chat box to filter sample questions. Use the arrow keys and Enter to insert a draft, then edit it and press Enter again to send. [Retrieval and evaluation walkthrough (Korean)](evaluation/RETRIEVAL_GUIDE.md)
+Type `/` in the chat box to filter sample questions. Use the arrow keys and Enter to insert a draft, then edit it and press Enter again to send.
 
-[![One-page UNIST notice ingestion](presentation/evidence/demo-refresh.png)](https://drive.google.com/file/d/13uxiSBIuc_wRMbQrz5bY5nUO1HXNKvJr/view?usp=drivesdk)
+[![One-page UNIST notice ingestion](assets/demo-refresh.png)](https://drive.google.com/file/d/13uxiSBIuc_wRMbQrz5bY5nUO1HXNKvJr/view?usp=drivesdk)
 
-[Watch MP4 on Drive](https://drive.google.com/file/d/13uxiSBIuc_wRMbQrz5bY5nUO1HXNKvJr/view?usp=drivesdk) · [Repository MP4](presentation/evidence/demo-unist-refresh.mp4) · [Before/after counts](presentation/evidence/demo-state.json) · [Cited answer](presentation/evidence/demo-citation.png)
+[Watch MP4 on Drive](https://drive.google.com/file/d/13uxiSBIuc_wRMbQrz5bY5nUO1HXNKvJr/view?usp=drivesdk)
 
 <details>
 <summary>Recorded index changes and reproduction commands</summary>
 
-On 2026-12-17, one approved UNIST notice was inserted. That URL went from **0→1** document; the corpus went from **82→83** documents and **286/286→287/287** embedded chunks. The following answer cited the new notice as `[1]`. [Demo steps and capture provenance](PRESENTATION_PLAN.md)
-
-> The Drive video is available to **anyone with the link as a viewer**. The MP4 opened and played from the README link. The repository copy requires access to this private repository.
+On 2026-12-17, one approved UNIST notice was inserted. That URL went from **0→1** document; the corpus went from **82→83** documents and **286/286→287/287** embedded chunks. The following answer cited the new notice as `[1]`.
 
 ### Check an incremental update
 
@@ -179,7 +177,7 @@ flowchart TD
 | Expansion | 10 | Batch-fetch adjacent chunks from the same document, remove overlap and keep up to 1,100 characters including the anchor |
 | Answer | 3 | Check topic and year before generation. Use one passage when the leading PDF hit explicitly states eligibility |
 
-For general eligibility, the first eight PDF pages receive +0.22 and passages there with eligibility and master’s program terms receive another +0.45. These are heuristics for shortlisting and final sorting. [Worked example and timings in Korean](evaluation/RETRIEVAL_GUIDE.md)
+For general eligibility, the first eight PDF pages receive +0.22 and passages there with eligibility and master’s program terms receive another +0.45. These are heuristics for shortlisting and final sorting.
 
 ## Agent and session memory
 
@@ -228,14 +226,14 @@ The supervisor resolves school aliases before routing, including SNU, KU (Korea 
 
 Try “Which SNU professors work on NLP?” followed by “What about Korea University?” Results are capped at eight per school or four per school for comparisons. Qwen selects comparison keywords from source phrases. Private contacts and reputation requests are declined. Official business emails require a named individual. UNIST links to profiles under its [email collection restrictions](https://www.unist.ac.kr/unist/etc/email.do).
 
-When a single-school index search returns zero hits or a degree table is missing, the agent checks approved admission notices once. Korea University's guide download path restricts automated collection. Unverified openings remain unknown. Run the [additional API evaluation](evaluation/DISCOVERY_RESULTS.md) with `python -X utf8 evaluation/discovery_smoke.py`.
+When a single-school index search returns zero hits or a degree table is missing, the agent checks approved admission notices once. Korea University's guide download path restricts automated collection. Unverified openings remain unknown. Run the [additional API evaluation](evaluation/discovery_smoke.py) with `python -X utf8 evaluation/discovery_smoke.py`.
 
 ### University profiles and evidence
 
 - At service initialization, 19 [reviewed bilingual records](backend/config/profiles.yaml) sync to PostgreSQL `university_profiles`. Addresses, education goals, vision, student qualities, research overviews and admissions contacts retain their sources. University goals cannot establish graduate selection criteria.
 - Direct lookups return reviewed text. [Qwen](backend/config/prompts/profile/v1/) classifies indirect requests and selects phrases for comparisons or summaries. Unverified phrases are discarded. Scholarships, housing and program lists use topic-filtered hybrid retrieval.
 - After reviewing the original pages, edit the YAML and review dates and run `docker compose up -d --build backend`. Content hashes and review dates invalidate cached summaries. Research and contacts expire after 31 days, other entries after 183. The system does not watch the original pages automatically.
-- [30 API scenarios](evaluation/PROFILE_RESULTS.md) run with `python -X utf8 evaluation/profile_smoke.py`. These route, phrase, source and citation checks are separate from the admissions evaluation.
+- [30 API scenarios](evaluation/profile_smoke.py) run with `python -X utf8 evaluation/profile_smoke.py`. These route, phrase, source and citation checks are separate from the admissions evaluation.
 
 </details>
 
@@ -250,8 +248,8 @@ When a single-school index search returns zero hits or a degree table is missing
 | Test suite | Passed | Coverage |
 | --- | ---: | --- |
 | Automated tests | 176/176 | Neighbor expansion across three schools, PDF page references, checklist follow-ups, guardrails and degree tables |
-| [University profiles](evaluation/PROFILE_RESULTS.md) | 30/30 | Bilingual responses, school comparisons and follow-ups |
-| [Faculty, labs and programs](evaluation/DISCOVERY_RESULTS.md) | 30/30 | Live queries, citations, web fallback and abstention |
+| [University profiles](evaluation/profile_smoke.py) | 30/30 | Bilingual responses, school comparisons and follow-ups |
+| [Faculty, labs and programs](evaluation/discovery_smoke.py) | 30/30 | Live queries, citations, web fallback and abstention |
 
 ### Evaluation protocol and last full run
 
@@ -296,7 +294,7 @@ docker compose --profile tools run --rm evaluation --output evaluation/results/l
 <details>
 <summary>Latency and cache measurements</summary>
 
-The latest sequential run of the 30 faculty, lab and program cases measured **35.5 ms median** and **2,784 ms p95**. Cached responses and direct lookups make this a poor estimate of general RAG generation time. The [schedule and refusal log](evaluation/USER_SCENARIOS.md) documents earlier failures and targeted retests.
+The latest sequential run of the 30 faculty, lab and program cases measured **35.5 ms median** and **2,784 ms p95**. Cached responses and direct lookups make this a poor estimate of general RAG generation time. The
 
 An **identical, self-contained question** about the current admission year and a named university can reuse an answer with a valid citation from the in-process cache within the same session. Context-dependent questions and latest-notice requests bypass it. In one live repeat, the first answer took **22.7 s** and the cache hit took **under 0.1 s**; this is a single repeated-question observation. It does not speed up new CPU-generated answers.
 
@@ -345,7 +343,7 @@ Additional series include `admissions_documents` by university, `admissions_craw
 
 </details>
 
-![Seven live Grafana LLM panels after a real question](presentation/evidence/grafana-llm-7-live.png)
+![Seven live Grafana LLM panels after a real question](assets/grafana-llm-7-live.png)
 
 Captured on 2026-12-18 after asking when SNU's 2027 spring graduate application window opens. The response had one completed chat, three sources, and four tool steps. Ollama recorded **755+2,830 input** and **17+62 output** tokens across supervisor and answer phases, one call per phase, and one call for each of four agent steps. The API took **71.8 s**. Grafana's **78 s p95** is a histogram bucket estimate from **one response**, not a general latency estimate. VRAM `0 B` means no GPU allocation was measured in this run.
 

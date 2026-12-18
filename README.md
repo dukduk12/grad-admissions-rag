@@ -2,7 +2,7 @@
 
 서울대·고려대·UNIST의 대학원 입시 공지와 모집요강, 컴퓨터공학 계열 교수진·연구실을 한국어와 영어로 조회합니다. LangGraph가 질문에 맞는 근거를 선택하고, 로컬 Qwen과 검증 규칙이 답변을 구성합니다.
 
-[English](README.en.md) · [발표 자료: Brief 5장 + 상세](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42) · [전체 실험](evaluation/EXPERIMENTS.md) · [설계·시연 근거](PRESENTATION_PLAN.md)
+[English](README.en.md) · [발표 자료: Brief 5장 + 상세](https://www.figma.com/slides/QtVvyTupJ3z861ihUDEe24/PPT_draft?node-id=1-42) · [전체 실험](evaluation/EXPERIMENTS.md)
 
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white) ![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi&logoColor=white) ![LangGraph](https://img.shields.io/badge/LangGraph-Agent-243E46) ![Qwen](https://img.shields.io/badge/Qwen2.5-3B-6C4DFF) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL%20%2B%20pgvector-Index-4169E1?logo=postgresql&logoColor=white) ![Streamlit](https://img.shields.io/badge/Streamlit-UI-FF4B4B?logo=streamlit&logoColor=white) ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white) ![Grafana](https://img.shields.io/badge/Grafana-Monitoring-F46800?logo=grafana&logoColor=white)
 
@@ -37,18 +37,16 @@ Grafana 기본 계정은 `admin`, 개발용 기본 비밀번호는 `local_dev_on
 
 ## 실제 시연
 
-채팅창에 `/`를 입력하면 예시 질문을 검색할 수 있습니다. `/지원 자격`을 입력하고 Enter로 예문을 선택한 뒤, 필요하면 수정하고 다시 Enter로 전송하세요. [검색 순위와 평가 지표 해설](evaluation/RETRIEVAL_GUIDE.md)
+채팅창에 `/`를 입력하면 예시 질문을 검색할 수 있습니다. `/지원 자격`을 입력하고 Enter로 예문을 선택한 뒤, 필요하면 수정하고 다시 Enter로 전송하세요.
 
-[![신규 UNIST 공지 삽입 화면](presentation/evidence/demo-refresh.png)](https://drive.google.com/file/d/13uxiSBIuc_wRMbQrz5bY5nUO1HXNKvJr/view?usp=drivesdk)
+[![신규 UNIST 공지 삽입 화면](assets/demo-refresh.png)](https://drive.google.com/file/d/13uxiSBIuc_wRMbQrz5bY5nUO1HXNKvJr/view?usp=drivesdk)
 
-[Drive에서 MP4 보기](https://drive.google.com/file/d/13uxiSBIuc_wRMbQrz5bY5nUO1HXNKvJr/view?usp=drivesdk) · [저장소 MP4](presentation/evidence/demo-unist-refresh.mp4) · [삽입 전후 수치](presentation/evidence/demo-state.json) · [답변 인용 화면](presentation/evidence/demo-citation.png)
+[Drive에서 MP4 보기](https://drive.google.com/file/d/13uxiSBIuc_wRMbQrz5bY5nUO1HXNKvJr/view?usp=drivesdk)
 
 <details>
 <summary>시연 당시 증분 색인 결과와 재현 명령</summary>
 
-2026-12-17에 승인된 UNIST 공지 한 페이지를 새로 수집했습니다. 해당 URL의 문서 수가 **0→1**, 전체 문서가 **82→83**, 임베딩 청크가 **286/286→287/287**로 바뀌었습니다. 이어 “수강신청 미완료나 등록금 미납으로 등록후포기가 자동 처리되나요?”라는 질문에 새 공지를 `[1]`로 인용했습니다. [시연 순서와 캡처 출처](PRESENTATION_PLAN.md)
-
-> Drive 영상은 **링크가 있는 모든 사용자에게 뷰어 권한**으로 공개했습니다. README의 링크에서 MP4 열기와 재생을 확인했습니다. 저장소 MP4 링크는 비공개 저장소 접근 권한이 필요합니다.
+2026-12-17에 승인된 UNIST 공지 한 페이지를 새로 수집했습니다. 해당 URL의 문서 수가 **0→1**, 전체 문서가 **82→83**, 임베딩 청크가 **286/286→287/287**로 바뀌었습니다. 이어 “수강신청 미완료나 등록금 미납으로 등록후포기가 자동 처리되나요?”라는 질문에 새 공지를 `[1]`로 인용했습니다.
 
 ### 갱신·답변 확인
 
@@ -179,7 +177,7 @@ flowchart TD
 | 문맥 확장 | 10 | 같은 문서의 앞뒤 청크를 일괄 조회하고 겹침을 제거해 중심 본문 포함 최대 1,100자 구성 |
 | 답변 | 3 | 주제와 학년도 확인 후 Qwen에 전달. 지원 자격이 첫 PDF 근거에 명시되면 1건으로 제한 |
 
-일반 지원 자격 질문은 PDF 앞 8쪽에 +0.22, 그중 지원 자격과 석사과정 관련 표현이 함께 있으면 +0.45를 더합니다. 후보 선별과 재랭킹 후 정렬에 쓰는 경험적 규칙입니다. [실제 순위 변화와 측정값](evaluation/RETRIEVAL_GUIDE.md)
+일반 지원 자격 질문은 PDF 앞 8쪽에 +0.22, 그중 지원 자격과 석사과정 관련 표현이 함께 있으면 +0.45를 더합니다. 후보 선별과 재랭킹 후 정렬에 쓰는 경험적 규칙입니다.
 
 ## 에이전트와 대화 기억
 
@@ -228,14 +226,14 @@ Streamlit이 최근 대화를 보내고 백엔드는 세션별 4턴을 마지막
 
 ‘서울대 NLP 연구실’ → ‘그럼 고려대는?’ 또는 ‘이번에 석사 모집하는 과는?’ → ‘서울대 2027 전기’로 시연할 수 있습니다. 학교 한 곳당 최대 8건, 여러 학교는 각 4건을 표시합니다. 비교 시 Qwen은 원문에서 추출한 키워드 후보만 선택합니다. 교수 개인 연락처와 평판은 제공하지 않습니다. 한 명을 지정해야 공개 업무용 메일을 표시하며, UNIST는 [이메일 수집 제한](https://www.unist.ac.kr/unist/etc/email.do)에 따라 공식 프로필로 연결합니다.
 
-한 학교의 색인 검색 결과가 0건이거나 학위별 표가 없으면 입학 공지를 한 번 더 확인합니다. 고려대 요강의 다운로드 경로는 자동 수집 제한 대상입니다. 확인되지 않은 모집단위는 추정하지 않습니다. [신규 API 평가](evaluation/DISCOVERY_RESULTS.md)는 `python -X utf8 evaluation/discovery_smoke.py`로 실행합니다.
+한 학교의 색인 검색 결과가 0건이거나 학위별 표가 없으면 입학 공지를 한 번 더 확인합니다. 고려대 요강의 다운로드 경로는 자동 수집 제한 대상입니다. 확인되지 않은 모집단위는 추정하지 않습니다. [신규 API 평가](evaluation/discovery_smoke.py)는 `python -X utf8 evaluation/discovery_smoke.py`로 실행합니다.
 
 ### 학교 정보와 근거 관리
 
 - [공식 자료 검토본](backend/config/profiles.yaml) 19건을 서비스 초기화 시 PostgreSQL `university_profiles`에 동기화합니다. 주소·교육목표·비전·인재상·연구 개요·입학 문의처는 학교별로 조회합니다. 대학 전체의 목표를 대학원 선발 기준으로 해석하지 않습니다.
 - 직접 조회는 검토한 한영 문장을 사용합니다. 간접 질문 분류와 비교·요약에는 [Qwen 프롬프트](backend/config/prompts/profile/v1/)를 사용합니다. 핵심어가 근거에 없으면 학교별 설명만 표시합니다. 장학금·기숙사·학과 목록은 기존 하이브리드 색인에서 주제와 관련된 근거를 찾습니다.
 - 원문을 다시 확인한 뒤 YAML의 내용과 확인일을 수정하고 `docker compose up -d --build backend`를 실행합니다. 검토본의 해시나 확인일이 바뀌면 요약 캐시를 재사용하지 않습니다. 문의처·연구 개요는 31일, 기타 정보는 183일이 지나면 답변에서 제외합니다. 공식 사이트 변경을 자동 감시하지 않습니다.
-- [30문항 API 결과](evaluation/PROFILE_RESULTS.md) · 재실행 `python -X utf8 evaluation/profile_smoke.py`. 기존 입시 평가와 별개이며 경로·답변 핵심어·출처·인용 번호를 검사합니다.
+- [30문항 API 검사](evaluation/profile_smoke.py) · 재실행 `python -X utf8 evaluation/profile_smoke.py`. 기존 입시 평가와 별개이며 경로·답변 핵심어·출처·인용 번호를 검사합니다.
 
 </details>
 
@@ -250,8 +248,8 @@ Streamlit이 최근 대화를 보내고 백엔드는 세션별 4턴을 마지막
 | 검증 범위 | 결과 | 확인한 동작 |
 | --- | ---: | --- |
 | 자동 테스트 | 176/176 | 세 학교의 인접 청크 확장, PDF 쪽수, 제출서류 후속 질문, 안전 규칙과 모집표 판독 |
-| [학교 정보 API](evaluation/PROFILE_RESULTS.md) | 30/30 | 한영 답변, 학교 비교, 후속 질문 |
-| [교수·연구실·모집단위 API](evaluation/DISCOVERY_RESULTS.md) | 30/30 | 실시간 조회, 근거 인용, 자료 부족 시 재조회 및 답변 보류 |
+| [학교 정보 API](evaluation/profile_smoke.py) | 30/30 | 한영 답변, 학교 비교, 후속 질문 |
+| [교수·연구실·모집단위 API](evaluation/discovery_smoke.py) | 30/30 | 실시간 조회, 근거 인용, 자료 부족 시 재조회 및 답변 보류 |
 
 ### 평가 방법과 마지막 전체 실행
 
@@ -296,7 +294,7 @@ docker compose --profile tools run --rm evaluation --output evaluation/results/l
 <details>
 <summary>지연 시간과 캐시 측정 조건</summary>
 
-마지막 모집단위·연구실 평가에서 30문항을 순차 실행한 결과 중앙값은 **35.5ms**, p95는 **2,784ms**였습니다. 캐시와 직접 조회가 포함돼 일반 RAG 생성 속도를 대표하지 않습니다. [일정·거절 사례](evaluation/USER_SCENARIOS.md)에는 이전 실패와 선별 재검증 결과가 있습니다.
+마지막 모집단위·연구실 평가에서 30문항을 순차 실행한 결과 중앙값은 **35.5ms**, p95는 **2,784ms**였습니다. 캐시와 직접 조회가 포함돼 일반 RAG 생성 속도를 대표하지 않습니다.
 
 같은 세션에서 **완전히 동일한 올해 학년도·학교 질문**을 다시 하면, 출처와 인용이 있는 답변을 메모리 캐시에서 재사용합니다. 이전 맥락을 가리키는 질문과 최신 공지 질문은 캐시하지 않습니다. 실제 단일 재질문에서 첫 답변 **22.7초**, 캐시 응답 **0.1초 미만**이었으며 이는 반복 질문 사례 하나의 관측값입니다. 신규 질문의 CPU 모델 생성 시간은 줄지 않습니다.
 
@@ -345,7 +343,7 @@ admissions_chunks{state="total"} - ignoring(state) admissions_chunks{state="embe
 
 </details>
 
-![실제 질문 이후 Grafana의 LLM 지표 7개](presentation/evidence/grafana-llm-7-live.png)
+![실제 질문 이후 Grafana의 LLM 지표 7개](assets/grafana-llm-7-live.png)
 
 2026-12-18에 “2027학년도 전기 서울대학교 일반대학원 원서접수 기간은 언제인가요?”를 실제 API에 질문한 뒤 캡처했습니다. 답변 1건·출처 3건·도구 단계 4건, Ollama 입력 **755(supervisor)+2,830(answer)** 토큰과 출력 **17+62** 토큰, 단계별 Ollama 호출 각 1건, 도구 호출 4종 각 1건이 기록됐습니다. API 응답은 **71.8초**였고, Grafana의 답변 p95 **78초**는 히스토그램 버킷 보간값입니다. **표본 1건의 p95를 일반적인 지연 성능으로 해석할 수 없습니다.** VRAM `0 B`는 이 실행에서 GPU 할당이 측정되지 않았다는 뜻입니다.
 
