@@ -24,7 +24,7 @@ On 2026-12-17, one approved UNIST notice was inserted. That URL went from **0→
 | Index | 80 HTML notices + 4 PDFs = **84 documents**, **363/363 embedded chunks** (UNIST: 22 documents, 142 chunks) |
 | Local models | Ollama `qwen2.5:3b` for generation; `bge-m3` for embeddings |
 | Retrieval | pgvector cosine + PostgreSQL full-text search → RRF → local BGE reranker |
-| Agent | LangGraph supervisor selects RAG, approved official web, clarification, or refusal; UI shows tool reasons |
+| Agent | LangGraph supervisor selects university profiles, RAG, approved official web, clarification, or refusal; UI shows tool reasons |
 | Answer | Official URL, PDF page where relevant, excerpt, and numbered citations; unsupported facts are marked unverified |
 
 ```mermaid
@@ -32,6 +32,7 @@ flowchart LR
   SRC[Official notices · PDFs] --> ETL[HTML/PDF ingestion · chunks · BGE-M3]
   ETL --> DB[(PostgreSQL + pgvector)]
   UI[Streamlit] --> API[FastAPI] --> SUP[LangGraph supervisor]
+  SUP --> PROFILE[University profile] --> DB
   SUP --> RAG[Hybrid search + RRF] --> DB
   RAG --> RR[BGE reranker] --> Q[Ollama / Qwen2.5 3B]
   SUP --> WEB[Approved official web] --> SRC
@@ -44,11 +45,29 @@ HTML and PDF pipelines use **800-character chunks with 120-character overlap**. 
 
 For conversational context, Streamlit sends recent questions and answers to the API, and the backend keeps recent turns for the same session in process memory. Full chat history is not stored in PostgreSQL. `agent_events` retains operational tool names, outcomes, and durations while raw question fields are removed. “Which university did I ask about earlier?” scans recent **user questions** for the last named school. “What did I ask earlier?” returns the previous user question, including one the bot declined as out of scope.
 
-The supervisor does **not treat a university name as admissions intent**. It checks whether the current request asks for graduate admissions facts and rejects detected mixed unrelated requests before retrieval. Short follow-ups inherit context only when the preceding admissions topic is valid. This domain gate replaces a growing list of distance or parking exceptions. Its vocabulary and the small local model can still misclassify unfamiliar phrasing, so both in-scope and out-of-scope questions are covered by regression tests.
+The supervisor resolves school, topic, campus and comparison intent from the question and recent user turns. It can carry a topic across “What about Korea University?” and “Compare both schools.” Admission schedules use the existing retrieval path. Distance queries and admission predictions are declined.
+
+### University profiles and evidence
+
+- At service initialization, 19 [reviewed bilingual records](backend/config/profiles.yaml) sync to PostgreSQL `university_profiles`. Addresses, education goals, vision, student qualities, research overviews and admissions contacts retain their sources. University goals cannot establish graduate selection criteria.
+- Direct lookups return reviewed text. [Qwen](backend/config/prompts/profile/v1/) classifies indirect requests and selects phrases for comparisons or summaries. Unverified phrases are discarded. Scholarships, housing and program lists use topic-filtered hybrid retrieval.
+- After reviewing the original pages, edit the YAML and review dates and run `docker compose up -d --build backend`. Content hashes and review dates invalidate cached summaries. Research and contacts expire after 31 days, other entries after 183. The system does not watch the original pages automatically.
+- [30 API scenarios](evaluation/PROFILE_RESULTS.md) run with `python -X utf8 evaluation/profile_smoke.py`. These route, phrase, source and citation checks are separate from the admissions evaluation.
 
 Code determines whether a question is Korean or English, so Qwen cannot reject a clear admissions question by mislabeling its language. A bare `UNIST?` asks for the missing intake; a 2027 UNIST spring application-date question cites both first- and second-round windows from the indexed official PDFs.
 
 Try `When is the 2027 spring graduate application period for Seoul National University?` A bare `Seoul National University graduate admissions?` is recognized as SNU and asks for the missing year and topic.
+
+### Which information is live?
+
+| Request | Retrieval scope |
+| --- | --- |
+| Latest admissions notices | `search_official_web` reads up to two relevant notices from the first page of the selected school's admissions board without changing the index. |
+| Refresh a specific notice | `refresh_official_page` fetches one approved URL and indexes changes. |
+| Departments accepting master's applications | Specify the university, admission year and semester to search indexed guides and notices. The service cannot verify a complete department-by-degree intake list. |
+| Faculty directories and lab openings | Live lookup is unsupported. University research summaries cannot establish individual lab openings. |
+
+A missing database record does not trigger an automatic web search. In the Streamlit trace, `search_kb` means retrieval from stored documents.
 
 ## Run locally
 
@@ -84,6 +103,8 @@ docker compose --profile tools run --rm crawler search 'UNIST 2027 전기 1차 �
 ```
 
 ## Evaluation and monitoring
+
+The profile release passed **140 automated tests** and [30/30 API scenarios](evaluation/PROFILE_RESULTS.md). A single sequential API run measured **61 ms median** and **1,136 ms p95**. The set includes many direct lookups, so these timings do not represent general RAG generation latency. The [schedule and refusal log](evaluation/USER_SCENARIOS.md) documents earlier failures and targeted retests.
 
 An **identical, self-contained question** about the current admission year and a named university can reuse an answer with a valid citation from the in-process cache within the same session. Context-dependent questions and latest-notice requests bypass it. In one live repeat, the first answer took **22.7 s** and the cache hit took **under 0.1 s**; this is a single repeated-question observation. It does not speed up new CPU-generated answers.
 
