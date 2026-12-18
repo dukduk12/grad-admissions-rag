@@ -228,9 +228,12 @@ class PgKnowledge:
         return data
 
     def log_step(self, session_id, name, reason, duration_ms, data):
+        # Keep operational metadata without retaining the user's raw chat text.
+        event_data = {key: value for key, value in data.items()
+                      if key not in {"query", "question", "answer", "history", "prompt"}}
         with database.connection() as conn:
             conn.execute("INSERT INTO agent_events(session_id,tool_name,reason,duration_ms,event_data) VALUES (%s,%s,%s,%s,%s::jsonb)",
-                         (session_id, name, reason, duration_ms, json.dumps(data, ensure_ascii=False, default=str)))
+                         (session_id, name, reason, duration_ms, json.dumps(event_data, ensure_ascii=False, default=str)))
         telemetry.observe_tool(name, duration_ms, "error" if "error" in data else "ok")
 
     def collect_metrics(self):

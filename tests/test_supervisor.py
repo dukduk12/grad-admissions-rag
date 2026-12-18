@@ -265,6 +265,38 @@ def test_followup_routes_to_rag_without_losing_session_context():
     assert knowledge.calls == ["search"]
 
 
+def test_school_recall_uses_last_explicit_user_school_without_search():
+    agent, knowledge = make_agent()
+    history = [{"role": "user", "content": "서울대 2027학년도 입학 일정은?"},
+               {"role": "assistant", "content": "고려대 자료도 참고하세요. [1]"},
+               {"role": "user", "content": "그럼 UNIST 지원 자격은?"},
+               {"role": "assistant", "content": "UNIST 공식 자료입니다. [1]"}]
+    result = agent.run("아까는 내가 어느 대학교에 대해 물었지?", "test", history)
+    assert result["worker"] == "recall"
+    assert result["answer"] == "최근 질문에서는 UNIST에 대해 물으셨어요."
+    assert knowledge.calls == []
+    assert result["sources"] == []
+
+
+def test_school_recall_without_available_history_admits_limit():
+    agent, knowledge = make_agent()
+    result = agent.run("아까는 내가 어느 대학교에 대해 물었지?", "test")
+    assert result["worker"] == "recall"
+    assert "확인할 수 있는 최근 대화" in result["answer"]
+    assert knowledge.calls == []
+
+
+def test_english_school_recall_uses_user_turns_only():
+    agent, knowledge = make_agent()
+    history = [{"role": "user", "content": "What is the SNU graduate application deadline?"},
+               {"role": "assistant", "content": "Korea University has a different deadline."}]
+    result = agent.run("Which university did I ask about earlier?", "test", history)
+    assert result["worker"] == "recall"
+    assert "서울대" in result["answer"]
+    assert "고려대" not in result["answer"]
+    assert knowledge.calls == []
+
+
 def test_repeated_current_year_question_reuses_cited_answer_until_corpus_changes():
     from datetime import date
 

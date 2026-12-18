@@ -42,6 +42,8 @@ flowchart LR
 
 HTML and PDF pipelines use **800-character chunks with 120-character overlap**. This is a heuristic for preserving notice sections, not a measured optimum from a chunk-size comparison. Content hashes trigger selective re-embedding. English `Seoul National University` and `SNU` map to Korean `서울대학교` and `서울대` in retrieval. The question's Korean/English letter balance selects the answer language; detectable third-language questions are declined. The latest four conversation turns remain in memory for one hour and are lost on restart. Supervisor `v3` and answer `v4` prompts are versioned under [`backend/config/prompts/`](backend/config/prompts/). Design rationale and limits are in the [presentation record](PRESENTATION_PLAN.md).
 
+For conversational context, Streamlit sends recent questions and answers to the API, and the backend keeps recent turns for the same session in process memory. Full chat history is not stored in PostgreSQL. `agent_events` retains operational tool names, outcomes, and durations while raw question fields are removed. “Which university did I ask about earlier?” scans recent **user questions** for the last named school.
+
 Try `When is the 2027 spring graduate application period for Seoul National University?` A bare `Seoul National University graduate admissions?` is recognized as SNU and asks for the missing year and topic.
 
 ## Run locally

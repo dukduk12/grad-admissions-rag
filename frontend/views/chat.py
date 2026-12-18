@@ -30,7 +30,8 @@ def render():
             st.text(turn["answer"])
             if turn.get("worker"):
                 worker_name = {"web": "공식 웹", "rag": "하이브리드 RAG",
-                               "reject": "범위 제한", "clarify": "질문 확인"}.get(turn["worker"], turn["worker"])
+                               "reject": "범위 제한", "clarify": "질문 확인",
+                               "recall": "최근 대화 확인"}.get(turn["worker"], turn["worker"])
                 st.caption(f"담당 경로: {worker_name}" + (" · 반복 질문 캐시" if turn.get("cache_hit") else ""))
                 flow = [step["tool"] for step in turn.get("steps", [])]
                 if flow:

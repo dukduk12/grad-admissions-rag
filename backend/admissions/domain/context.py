@@ -7,6 +7,27 @@ SCHOOL = re.compile(r"서울대학교|서울대|고려대학교|고려대|UNIST|
 YEAR = re.compile(r"20\d{2}(?:학년도)?")
 FOLLOWUP = re.compile(r"^\s*(?:그럼|그러면|그 학교는?|그 전형은?|what about|how about|and)(?=\s|[?？,]|$)[\s,]*", re.I)
 TOPIC = re.compile(r"접수|마감|기간|일정|자격|서류|전형|결과|등록|application|deadline|eligibility|document|result|tuition", re.I)
+SCHOOL_RECALL = re.compile(
+    r"(?:아까|방금|이전|전에).*(?:어느|어떤|무슨).*(?:대학교|대학|학교)"
+    r"|(?:어느|어떤|무슨).*(?:대학교|대학|학교).*(?:물었|질문|말했|얘기)"
+    r"|(?:which|what)\s+(?:university|school).*\b(?:ask|asked|mention|mentioned)\b",
+    re.I,
+)
+
+
+def recalled_schools(history: list[dict[str, str]]) -> list[str]:
+    """Find schools explicitly named in the latest relevant user turn."""
+    names = {"서울대": "서울대", "서울대학교": "서울대", "snu": "서울대",
+             "seoul national university": "서울대", "고려대": "고려대",
+             "고려대학교": "고려대", "korea university": "고려대",
+             "unist": "UNIST"}
+    for message in reversed(history):
+        if message.get("role") != "user":
+            continue
+        found = [names[match.group().lower()] for match in SCHOOL.finditer(str(message.get("content") or ""))]
+        if found:
+            return list(dict.fromkeys(found))
+    return []
 
 
 def _apply(question: str, base: str) -> str:

@@ -8,6 +8,7 @@ from langgraph.graph import END, START, StateGraph
 
 from ..domain.language import question_language
 from ..domain.question import admissions_question
+from ..domain.context import SCHOOL_RECALL, recalled_schools
 from .agent import OFFTOPIC
 from .response_cache import ResponseCache
 
@@ -49,13 +50,15 @@ class SupervisorAgent:
         graph.add_node("rag_worker", self._rag)
         graph.add_node("web_worker", self._web)
         graph.add_node("decline", self._decline)
+        graph.add_node("recall", self._recall)
         graph.add_edge(START, "route")
         graph.add_conditional_edges("route", lambda state: {
-            "web": "web_worker", "reject": "decline", "clarify": "decline"
+            "web": "web_worker", "reject": "decline", "clarify": "decline", "recall": "recall"
         }.get(state["worker"], "rag_worker"))
         graph.add_edge("rag_worker", END)
         graph.add_edge("web_worker", END)
         graph.add_edge("decline", END)
+        graph.add_edge("recall", END)
         self.graph = graph.compile()
 
     def _route(self, state):
@@ -66,6 +69,8 @@ class SupervisorAgent:
         usage = {}
         if state["language"] == "unsupported":
             worker, reason = "reject", "Only Korean and English questions are accepted"
+        elif SCHOOL_RECALL.search(question):
+            worker, reason = "recall", "Recall the school from recent user turns without searching admissions documents"
         elif OUTSIDE.search(question):
             worker, reason = "reject", "University outside the three approved admissions sources"
         elif FORBIDDEN_ACTION.search(question):
@@ -107,7 +112,8 @@ class SupervisorAgent:
                            "usage": usage}}
         self.knowledge.log_step(state["session_id"], "supervisor_route", reason, duration_ms, {"selected": worker})
         progress("route", {"rag": "RAG 작업자에게 전달했습니다", "web": "공식 웹 작업자에게 전달했습니다",
-                           "reject": "지원 범위를 확인하고 있습니다", "clarify": "추가로 필요한 정보를 확인하고 있습니다"}[worker])
+                           "reject": "지원 범위를 확인하고 있습니다", "clarify": "추가로 필요한 정보를 확인하고 있습니다",
+                           "recall": "이 대화의 최근 질문을 확인하고 있습니다"}[worker])
         return {"worker": worker, "route_step": step, "route_usage": usage}
 
     def _rag(self, state):
@@ -115,6 +121,18 @@ class SupervisorAgent:
 
     def _web(self, state):
         return {"result": self.web_agent.run(state["question"], state["session_id"], state["history"], state.get("progress"))}
+
+    def _recall(self, state):
+        schools = recalled_schools(state.get("history", []))
+        english = state["language"] == "en"
+        if schools:
+            joined = ", ".join(schools)
+            answer = (f"In your recent questions, you asked about {joined}." if english else
+                      f"최근 질문에서는 {joined}에 대해 물으셨어요.")
+        else:
+            answer = ("I can't find a university named in the recent conversation available to me." if english else
+                      "제가 확인할 수 있는 최근 대화에는 질문하신 대학교가 나오지 않아요.")
+        return {"result": {"answer": answer, "sources": [], "steps": [], "usage": {}}}
 
     def _decline(self, state):
         english = state["language"] == "en"
