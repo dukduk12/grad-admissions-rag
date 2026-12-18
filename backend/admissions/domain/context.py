@@ -13,6 +13,22 @@ SCHOOL_RECALL = re.compile(
     r"|(?:which|what)\s+(?:university|school).*\b(?:ask|asked|mention|mentioned)\b",
     re.I,
 )
+QUESTION_RECALL = re.compile(
+    r"(?:아까|방금|이전|전에|직전).*(?:무엇|뭘|뭐|무슨\s*질문|어떤\s*질문).*(?:물었|질문|말했|했어|했지)"
+    r"|(?:내가|제가).*(?:무엇|뭘|뭐|무슨\s*질문|어떤\s*질문).*(?:물었|질문|말했|했어|했지)"
+    r"|what did i (?:ask|say)|what was my (?:last|previous) question",
+    re.I,
+)
+
+
+def last_user_question(history: list[dict[str, str]]) -> str | None:
+    """Return the most recent user turn without using generated assistant text."""
+    for message in reversed(history):
+        if message.get("role") == "user":
+            question = str(message.get("content") or "").strip()
+            if question:
+                return question
+    return None
 
 
 def recalled_schools(history: list[dict[str, str]]) -> list[str]:

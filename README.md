@@ -42,7 +42,7 @@ flowchart LR
 
 HTML/PDF는 별도로 처리하며 **800자 청크·120자 겹침**을 사용합니다. 공지의 항목 문맥을 보존하려고 정한 휴리스틱이며 청크 크기 비교 실험으로 최적화한 값은 아닙니다. 본문 해시가 바뀐 문서만 다시 임베딩합니다. 영문 `Seoul National University`·`SNU`는 한국어 색인의 `서울대학교`·`서울대`와 같은 학교로 연결합니다. 답변 언어는 질문의 한국어·영어 비율로 정하고 제3언어는 거절합니다. 최근 세션 4턴을 1시간 동안 메모리에 보관하며 재시작하면 초기화됩니다. Supervisor `v3`와 답변 `v4` 프롬프트는 [`backend/config/prompts/`](backend/config/prompts/)에서 버전 관리합니다. 설계 이유와 한계는 [발표 기록](PRESENTATION_PLAN.md)에 정리했습니다.
 
-대화 맥락은 Streamlit 세션이 최근 질문·답변을 API에 전달하고, 백엔드가 같은 세션의 최근 턴을 프로세스 메모리에 보관하는 방식입니다. 대화 전문은 PostgreSQL에 저장하지 않습니다. `agent_events`에는 도구 종류·결과·지연 같은 운영 정보만 남기며 질문 원문 필드는 제거합니다. “아까 어느 대학교를 물었지?”는 전달된 최근 **사용자 질문**에서 마지막 학교명을 찾습니다.
+대화 맥락은 Streamlit 세션이 최근 질문·답변을 API에 전달하고, 백엔드가 같은 세션의 최근 턴을 프로세스 메모리에 보관하는 방식입니다. 대화 전문은 PostgreSQL에 저장하지 않습니다. `agent_events`에는 도구 종류·결과·지연 같은 운영 정보만 남기며 질문 원문 필드는 제거합니다. “아까 어느 대학교를 물었지?”는 최근 **사용자 질문**에서 마지막 학교명을 찾고, “아까 내가 무엇을 물었지?”는 입시 범위 밖 질문이었어도 직전 사용자 질문을 그대로 알려줍니다.
 
 영어 확인 질문: `When is the 2027 spring graduate application period for Seoul National University?` 학교명만 적은 `Seoul National University graduate admissions?`에는 학년도와 주제를 되묻습니다.
 

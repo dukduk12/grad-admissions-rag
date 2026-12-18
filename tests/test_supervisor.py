@@ -297,6 +297,35 @@ def test_english_school_recall_uses_user_turns_only():
     assert knowledge.calls == []
 
 
+def test_question_recall_after_rejected_offtopic_request():
+    agent, knowledge = make_agent()
+    history = [{"role": "user", "content": "강남역 맛집"},
+               {"role": "assistant", "content": "입시 정보만 확인할 수 있습니다."}]
+    result = agent.run("아까 내가 무엇을 물었지", "test", history)
+    assert result["worker"] == "recall"
+    assert result["answer"] == '직전에 하신 질문은 “강남역 맛집”입니다.'
+    assert result["sources"] == []
+    assert knowledge.calls == []
+
+
+def test_question_recall_without_history_admits_limit():
+    agent, knowledge = make_agent()
+    result = agent.run("방금 내가 뭘 물었지?", "test")
+    assert result["worker"] == "recall"
+    assert "이전 질문을 확인할 수 없어요" in result["answer"]
+    assert knowledge.calls == []
+
+
+def test_english_question_recall():
+    agent, knowledge = make_agent()
+    history = [{"role": "user", "content": "When is the UNIST application deadline?"},
+               {"role": "assistant", "content": "Please check the official notice."}]
+    result = agent.run("What did I ask earlier?", "test", history)
+    assert result["worker"] == "recall"
+    assert "When is the UNIST application deadline?" in result["answer"]
+    assert knowledge.calls == []
+
+
 def test_repeated_current_year_question_reuses_cited_answer_until_corpus_changes():
     from datetime import date
 

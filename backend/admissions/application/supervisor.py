@@ -8,7 +8,7 @@ from langgraph.graph import END, START, StateGraph
 
 from ..domain.language import question_language
 from ..domain.question import admissions_question
-from ..domain.context import SCHOOL_RECALL, recalled_schools
+from ..domain.context import QUESTION_RECALL, SCHOOL_RECALL, last_user_question, recalled_schools
 from .agent import OFFTOPIC
 from .response_cache import ResponseCache
 
@@ -71,6 +71,8 @@ class SupervisorAgent:
             worker, reason = "reject", "Only Korean and English questions are accepted"
         elif SCHOOL_RECALL.search(question):
             worker, reason = "recall", "Recall the school from recent user turns without searching admissions documents"
+        elif QUESTION_RECALL.search(question):
+            worker, reason = "recall", "Recall the previous user question from session history"
         elif OUTSIDE.search(question):
             worker, reason = "reject", "University outside the three approved admissions sources"
         elif FORBIDDEN_ACTION.search(question):
@@ -123,15 +125,25 @@ class SupervisorAgent:
         return {"result": self.web_agent.run(state["question"], state["session_id"], state["history"], state.get("progress"))}
 
     def _recall(self, state):
-        schools = recalled_schools(state.get("history", []))
+        history = state.get("history", [])
         english = state["language"] == "en"
-        if schools:
-            joined = ", ".join(schools)
-            answer = (f"In your recent questions, you asked about {joined}." if english else
-                      f"최근 질문에서는 {joined}에 대해 물으셨어요.")
+        if SCHOOL_RECALL.search(state["question"]):
+            schools = recalled_schools(history)
+            if schools:
+                joined = ", ".join(schools)
+                answer = (f"In your recent questions, you asked about {joined}." if english else
+                          f"최근 질문에서는 {joined}에 대해 물으셨어요.")
+            else:
+                answer = ("I can't find a university named in the recent conversation available to me." if english else
+                          "제가 확인할 수 있는 최근 대화에는 질문하신 대학교가 나오지 않아요.")
         else:
-            answer = ("I can't find a university named in the recent conversation available to me." if english else
-                      "제가 확인할 수 있는 최근 대화에는 질문하신 대학교가 나오지 않아요.")
+            previous = last_user_question(history)
+            if previous:
+                answer = (f'Your previous question was: "{previous}"' if english else
+                          f'직전에 하신 질문은 “{previous}”입니다.')
+            else:
+                answer = ("I can't see a previous question in this session." if english else
+                          "이 대화에서 이전 질문을 확인할 수 없어요.")
         return {"result": {"answer": answer, "sources": [], "steps": [], "usage": {}}}
 
     def _decline(self, state):
