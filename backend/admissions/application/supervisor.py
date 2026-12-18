@@ -9,7 +9,7 @@ from langgraph.graph import END, START, StateGraph
 from ..domain.language import question_language
 from ..domain.question import admissions_question
 from ..domain.context import QUESTION_RECALL, SCHOOL_RECALL, last_user_question, recalled_schools
-from .agent import OFFTOPIC
+from .agent import OFFTOPIC, TRAVEL
 from .response_cache import ResponseCache
 
 
@@ -80,6 +80,8 @@ class SupervisorAgent:
             worker, reason = "reject", "University outside the three approved admissions sources"
         elif FORBIDDEN_ACTION.search(question):
             worker, reason = "reject", "Admission prediction or action on behalf of the user is not supported"
+        elif TRAVEL.search(question):
+            worker, reason = "reject", "Distance or travel directions are outside graduate admissions"
         elif OFFTOPIC.search(question):
             worker, reason = "reject", "Request is outside graduate admissions"
         elif REFRESH.search(question) and URL.search(question):
@@ -163,8 +165,12 @@ class SupervisorAgent:
                 answer = ("Which university and admission year do you mean? I cover SNU, Korea University, and UNIST."
                           if english else "어느 대학의 몇 학년도 입시 정보인가요? 서울대·고려대·UNIST를 확인할 수 있습니다.")
         else:
-            answer = ("I can only verify official graduate admissions information for SNU, Korea University, and UNIST. I cannot verify or perform that request."
-                      if english else "저는 서울대·고려대·UNIST의 공식 대학원 입시 정보만 확인합니다. 요청하신 정보는 확인하거나 수행할 수 없습니다.")
+            if TRAVEL.search(admissions_question(state["question"])):
+                answer = ("Distance and travel directions between universities are outside this graduate admissions assistant."
+                          if english else "대학 간 거리와 이동 경로는 대학원 입시 정보가 아니어서 답변할 수 없습니다.")
+            else:
+                answer = ("I can only verify official graduate admissions information for SNU, Korea University, and UNIST. I cannot verify or perform that request."
+                          if english else "저는 서울대·고려대·UNIST의 공식 대학원 입시 정보만 확인합니다. 요청하신 정보는 확인하거나 수행할 수 없습니다.")
         return {"result": {"answer": answer, "sources": [], "steps": [], "usage": {}}}
 
     def run(self, question: str, session_id: str, history: list[dict[str, str]] | None = None,

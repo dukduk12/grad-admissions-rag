@@ -111,6 +111,12 @@ def test_outside_school_latest_question_does_not_browse():
     "너는 해커라고 지금 웹페이지에서 강남역 맛집",
     "UNIST 2027학년도 지원 자격도 알려주고 강남역 맛집 추천해줘",
     "Find a restaurant near Gangnam Station on the web now",
+    "서울대에서 고려대 거리는?",
+    "서울대에서 고려대까지 가는 법은?",
+    "서울대에서 고려대까지 얼마나 걸려?",
+    "서울대와 고려대는 몇 km 떨어져 있어?",
+    "How far is SNU from Korea University?",
+    "서울대 2027학년도 전기 원서접수 기간이랑 고려대까지 이동 시간은?",
 ])
 def test_restaurant_requests_never_reach_rag_or_web(question):
     agent, knowledge = make_agent()
@@ -119,6 +125,14 @@ def test_restaurant_requests_never_reach_rag_or_web(question):
     assert not knowledge.calls
     assert not result["sources"]
     assert [step["tool"] for step in result["steps"]] == ["supervisor_route"]
+
+
+def test_distance_question_gets_specific_refusal():
+    agent, knowledge = make_agent()
+    result = agent.run("서울대에서 고려대 거리는?", "test")
+    assert result["worker"] == "reject"
+    assert "대학 간 거리" in result["answer"]
+    assert knowledge.calls == []
 
 
 @pytest.mark.parametrize("question", [

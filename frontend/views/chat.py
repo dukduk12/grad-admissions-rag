@@ -2,13 +2,71 @@
 
 from uuid import uuid4
 from datetime import datetime
-import time
 from zoneinfo import ZoneInfo
 
-import requests
 import streamlit as st
 
-from frontend.api_client import stream_chat
+from frontend.chat_job import ChatJob
+
+
+def _start_question(question: str, replace_index: int | None = None) -> None:
+    turns = st.session_state.turns
+    prior = turns if replace_index is None else turns[:replace_index]
+    history = []
+    for turn in prior[-4:]:
+        history.extend([{"role": "user", "content": turn["question"]},
+                        {"role": "assistant", "content": turn["answer"]}])
+    if replace_index is not None:
+        # The previous answer must not leak back through backend session memory.
+        st.session_state.session_id = str(uuid4())
+    payload = {"question": question, "session_id": st.session_state.session_id, "history": history}
+    st.session_state.chat_job = ChatJob(question, payload, replace_index)
+    st.session_state.job_messages = []
+    st.session_state.edit_draft = None
+
+
+@st.fragment(run_every="1s")
+def _pending_panel() -> None:
+    job = st.session_state.get("chat_job")
+    if job is None:
+        return
+    with st.chat_message("user"):
+        st.write(job.question)
+    if st.button("응답 중지 · 질문 수정", key="stop_chat_job"):
+        job.cancel()
+        st.session_state.chat_job = None
+        st.session_state.edit_draft = job.question
+        st.session_state.edit_index = job.replace_index
+        st.session_state.session_id = str(uuid4())
+        st.rerun()
+    result = None
+    error = None
+    for event in job.poll():
+        if event["event"] == "progress":
+            st.session_state.job_messages.append(event["message"])
+        elif event["event"] == "result":
+            result = event["data"]
+        elif event["event"] == "error":
+            error = event["message"]
+    if result is not None:
+        turn = {"question": job.question, **result}
+        if job.replace_index is None:
+            st.session_state.turns.append(turn)
+        else:
+            st.session_state.turns[job.replace_index] = turn
+        st.session_state.chat_job = None
+        st.rerun()
+    if error or job.finished.is_set():
+        st.session_state.chat_job = None
+        st.session_state.edit_draft = job.question
+        st.session_state.edit_index = job.replace_index
+        st.session_state.session_id = str(uuid4())
+        st.session_state.chat_error = error or "응답이 완료되기 전에 연결이 종료됐습니다."
+        st.rerun()
+    with st.status("답변을 처리하고 있습니다...", expanded=True):
+        for message in st.session_state.job_messages[-5:]:
+            st.write(f"→ {message}")
+        st.caption("이 화면에서 응답을 중지하고 질문을 수정할 수 있습니다.")
 
 
 def render():
@@ -19,11 +77,15 @@ def render():
     if "turns" not in st.session_state:
         st.session_state.turns = []
     if st.button("대화 초기화"):
+        if st.session_state.get("chat_job"):
+            st.session_state.chat_job.cancel()
+            st.session_state.chat_job = None
         st.session_state.turns = []
         st.session_state.session_id = str(uuid4())
+        st.session_state.edit_draft = None
         st.rerun()
 
-    for turn in st.session_state.turns:
+    for index, turn in enumerate(st.session_state.turns):
         with st.chat_message("user"):
             st.write(turn["question"])
         with st.chat_message("assistant"):
@@ -75,6 +137,28 @@ def render():
                 usage = turn.get("usage", {})
                 if usage:
                     st.caption(f"입력 토큰 {usage.get('prompt_eval_count', 0)} · 출력 토큰 {usage.get('eval_count', 0)}")
+            if index == len(st.session_state.turns) - 1 and not st.session_state.get("chat_job"):
+                if st.button("이 질문 수정 · 다시 보내기", key=f"edit_turn_{index}"):
+                    st.session_state.edit_draft = turn["question"]
+                    st.session_state.edit_index = index
+                    st.rerun()
+
+    if st.session_state.get("chat_job"):
+        _pending_panel()
+        return
+    if st.session_state.get("chat_error"):
+        st.error(st.session_state.pop("chat_error"))
+    if st.session_state.get("edit_draft") is not None:
+        with st.form("edit_question_form"):
+            revised = st.text_area("질문 수정", value=st.session_state.edit_draft, height=90)
+            submitted = st.form_submit_button("수정해서 다시 보내기", type="primary")
+        if submitted and revised.strip():
+            _start_question(revised.strip(), st.session_state.get("edit_index"))
+            st.rerun()
+        if st.button("수정 취소"):
+            st.session_state.edit_draft = None
+            st.rerun()
+        return
 
     suggested_question = None
     today = datetime.now(ZoneInfo("Asia/Seoul"))
@@ -91,36 +175,5 @@ def render():
                 suggested_question = value
     question = st.chat_input("학교·학년도·전형을 넣어 질문해 보세요") or suggested_question
     if question:
-        history = []
-        for turn in st.session_state.turns[-4:]:
-            history.extend([{"role": "user", "content": turn["question"]},
-                            {"role": "assistant", "content": turn["answer"]}])
-        with st.chat_message("user"):
-            st.write(question)
-        with st.status("Supervisor가 요청을 분류하고 있습니다...", expanded=True) as progress:
-            started = time.monotonic()
-            current_stage = "질문을 전달하고 있습니다"
-            clock = st.empty()
-            result = None
-            try:
-                for event in stream_chat({"question": question, "session_id": st.session_state.session_id,
-                                          "history": history}):
-                    if event["event"] == "progress":
-                        current_stage = event["message"]
-                        st.write(f"→ {current_stage}")
-                    elif event["event"] == "result":
-                        result = event["data"]
-                    elif event["event"] == "error":
-                        raise requests.RequestException(event["message"])
-                    elapsed = int(time.monotonic() - started)
-                    clock.caption(f"{elapsed}초 경과")
-                    progress.update(label=f"{current_stage} · {elapsed}초")
-                if result is None:
-                    raise requests.RequestException("응답이 완료되기 전에 연결이 종료됐습니다.")
-                st.session_state.turns.append({"question": question, **result})
-                progress.update(label="답변 완료", state="complete", expanded=False)
-            except requests.RequestException as exc:
-                st.session_state.turns.append({"question": question,
-                                               "answer": f"요청 실패: {exc}", "sources": [], "steps": []})
-                progress.update(label="요청 실패", state="error", expanded=False)
+        _start_question(question)
         st.rerun()

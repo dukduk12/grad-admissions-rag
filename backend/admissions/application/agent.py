@@ -18,6 +18,12 @@ URL = re.compile(r"https://[^\s<>\]\)]+")
 YEAR = re.compile(r"20\d{2}")
 SCHOOL = re.compile(r"서울대|서울대학교|고려대|고려대학교|UNIST|SNU|Seoul National|Korea University", re.I)
 REFRESH = re.compile(r"갱신|재수집|수집해|새로고침|다시\s*읽|다시\s*가져|refresh|re-crawl|update", re.I)
+TRAVEL = re.compile(
+    r"\b(?:distance|directions|commute|travel time|how far|km)\b"
+    r"|거리|길찾기|이동\s*(?:경로|시간)|가는\s*(?:법|길)|교통편|지하철|도보|택시|킬로미터"
+    r"|(?:에서|from)\s*.{0,40}(?:까지|to)\s*.{0,20}(?:얼마나\s*걸|how long)",
+    re.I,
+)
 OFFTOPIC = re.compile(r"\b(?:cafeteria|lunch|menu|weather|stock price|restaurants?|dining)\b|급식|식당|음식점|맛집|날씨", re.I)
 APPLICATION_DATE = re.compile(r"(?:원서|지원서)\s*접수.*(?:일|기간|언제|시작|마감)|(?:전기|후기)\s*(?:입학\s*)?접수일|application (?:window|dates?|period|deadline)", re.I)
 
@@ -101,7 +107,7 @@ class AdmissionsAgent:
     def _decide(self, state):
         question = admissions_question(state["question"])
         history = state.get("history", [])
-        if OFFTOPIC.search(question):
+        if OFFTOPIC.search(question) or TRAVEL.search(question):
             return {"tool": "offtopic", "args": {}, "reason": "Question is outside graduate admissions", "usage": {}}
         if re.search(r"KAIST|POSTECH|연세대|Yonsei|한양대|Hanyang|성균관대|Sungkyunkwan", question, re.I):
             return {"tool": "unsupported", "args": {}, "reason": "University outside the indexed sources", "usage": {}}
